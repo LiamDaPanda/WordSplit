@@ -1,0 +1,51 @@
+# Builds WordSplit.ipa. It is unsigned: Sideloadly or AltStore signs it with your
+# own Apple ID when it is installed.
+name: iOS app
+on:
+  workflow_dispatch:
+  push:
+    paths: ["ios/**", ".github/workflows/ios.yml"]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: ios
+    steps:
+      - uses: actions/checkout@v4
+      - name: Make the project
+        run: |
+          mkdir web
+          cp -R ../index.html ../manifest.webmanifest ../css ../js ../fonts ../icons ../memes ../licenses web/
+          brew install xcodegen
+          xcodegen
+      - name: Build the ipa
+        run: |
+          xcodebuild -project WordSplit.xcodeproj -scheme WordSplit -configuration Release \
+            -sdk iphoneos -destination generic/platform=iOS -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO -quiet build
+          mkdir Payload
+          cp -R build/Build/Products/Release-iphoneos/WordSplit.app Payload/
+          zip -qry WordSplit.ipa Payload
+          ls -la WordSplit.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WordSplit-ipa
+          path: ios/WordSplit.ipa
+      - name: Test in the simulator
+        run: |
+          id=$(xcrun simctl list devices available | grep -m1 -oE 'iPhone 1[0-9][^(]*\([0-9A-F-]{36}\)' | grep -oE '[0-9A-F-]{36}')
+          xcrun simctl boot "$id" && xcrun simctl bootstatus "$id" -b
+          xcodebuild -project WordSplit.xcodeproj -scheme WordSplit -destination "id=$id" \
+            -derivedDataPath build -resultBundlePath test.xcresult CODE_SIGNING_ALLOWED=NO -quiet test
+      - name: Collect screenshots
+        if: always()
+        run: xcrun xcresulttool export attachments --path test.xcresult --output-path shots || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots
+          path: ios/shots
