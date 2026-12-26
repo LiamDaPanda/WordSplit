@@ -16,24 +16,21 @@
   const GAMES = [
     {
       id: "rush",
-      icon: "bolt",
       name: "Word Rush",
-      desc: "60 seconds. Answer fast, keep the combo alive.",
-      best: "Best score"
+      desc: "60 seconds. A run of right answers multiplies your score.",
+      art: '<i class="face"><i class="hand"></i></i>'
     },
     {
       id: "build",
-      icon: "blocks",
       name: "Build It",
-      desc: "Assemble the word from its prefix, root, and suffix.",
-      best: "Best build"
+      desc: "Ten words in bits. Put them back together.",
+      art: '<span class="t-prefix">in</span><span class="t-root">cred</span><span class="t-suffix">ible</span>'
     },
     {
       id: "survival",
-      icon: "heart",
       name: "Survival",
-      desc: "Three lives. It gets harder the longer you last.",
-      best: "Best streak"
+      desc: "Three erasers. Every mistake costs one, and the choices keep growing.",
+      art: "<i></i><i></i><i></i>"
     }
   ];
 
@@ -78,13 +75,11 @@
       GAMES.map(g => {
         const s = scores[g.id] || { best: 0, played: 0 };
         return (
-          '<button class="modeCard" data-game="' + g.id + '">' +
-          '<span class="mIcon">' + ctx.icon(g.icon) + "</span>" +
-          '<span><span class="mName">' + esc(g.name) + "</span>" +
+          '<button class="gameCard ' + g.id + '" data-game="' + g.id + '">' +
+          '<span class="gameArt" aria-hidden="true">' + g.art + "</span>" +
+          '<span class="mName">' + esc(g.name) + "</span>" +
           '<span class="mDesc">' + esc(g.desc) + "</span>" +
-          '<span class="mBest">' + esc(g.best) + ": <b>" + (s.best || 0) + "</b>" +
-          (s.played ? '<span class="muted"> · played ' + s.played + "</span>" : "") +
-          "</span></span></button>"
+          '<span class="penNote">' + (s.played ? "best: " + s.best : "not played yet") + "</span></button>"
         );
       }).join("");
 
@@ -186,6 +181,7 @@
       lives: id === "survival" ? 3 : 0,
       level: 1,
       missed: [],
+      marks: [],
       answered: false,
       endsAt: id === "rush" ? Date.now() + ROUND_SECONDS * 1000 : 0,
       over: false
@@ -202,7 +198,6 @@
         const pct = (100 * left) / (ROUND_SECONDS * 1000);
         if (ring) {
           ring.style.setProperty("--left", pct);
-          ring.style.setProperty("--tick", tickColor(pct));
           ring.classList.toggle("low", left <= 10000);
         }
         if (label) label.textContent = Math.ceil(left / 1000);
@@ -276,46 +271,29 @@
       : 0;
     const secs = Math.ceil(Math.max(0, state.endsAt - Date.now()) / 1000);
 
-    /* Every game gets the same ring, filled by whatever is running out:
-     * seconds in Rush, lives in Survival, rounds in Build It. Keeping the
-     * shape constant means the header reads the same way in all three. */
-    let gauge;
-    if (state.id === "rush") {
-      gauge = '<div class="timeRing' + (secs <= 10 ? " low" : "") + '" id="timeRing" ' +
-        'style="--left:' + pctLeft + ";--tick:" + tickColor(pctLeft) + '">' +
-        '<span id="timeLeft">' + secs + "</span></div>";
-    } else if (state.id === "survival") {
-      gauge = '<div class="timeRing" style="--left:' + (state.lives / 3) * 100 +
-        ";--tick:" + (state.lives > 1 ? "var(--accent)" : "var(--bad)") + '">' +
-        "<span>" + state.right + "</span></div>";
-    } else {
-      const done = Math.min(state.round - 1, BUILD_ROUNDS);
-      gauge = '<div class="timeRing" style="--left:' + (done / BUILD_ROUNDS) * 100 +
-        ';--tick:var(--accent)"><span>' +
-        Math.min(state.round, BUILD_ROUNDS) + "</span></div>";
-    }
+    /* Rush shows a clock. The others show what is left as marks. */
+    const gauge = state.id === "rush" ? ctx.Ink.clock("timeRing", "timeLeft", pctLeft, secs) : "";
 
     let sub;
     if (state.id === "survival") {
-      /* Always draw three hearts and dim the spent ones, so the row keeps
-       * its width and a lost life reads as a change rather than a reflow. */
-      sub = '<span class="lives">' + [0, 1, 2].map(i =>
-        '<span class="life' + (i < state.lives ? "" : " spent") + '">' +
-        ctx.icon("heart", "lIcon") + "</span>").join("") + "</span>";
+      /* Always three, with the spent ones worn away, so the row keeps its
+       * width and a lost life reads as a change rather than a reflow. */
+      sub = '<span class="erasers" role="img" aria-label="' + state.lives + ' lives left">' + [0, 1, 2].map(i =>
+        '<i class="' + (i < state.lives ? "" : "spent") + '"></i>').join("") + "</span>";
     } else if (state.id === "build") {
-      sub = '<span class="sub">of ' + BUILD_ROUNDS + " rounds</span>";
+      sub = '<span class="answers">' + Array.from({ length: BUILD_ROUNDS }, (_, i) =>
+        '<i class="' + (state.marks[i] || (i === state.round - 1 ? "at" : "")) + '"></i>').join("") + "</span>";
     } else {
-      sub = '<span class="sub">' + state.right + " right · " + state.wrong + " missed</span>";
+      sub = '<span class="sub">' + state.right + " right, " + state.wrong + " missed</span>";
     }
 
     const combo = state.combo > 1
-      ? '<span class="combo">' + Math.min(state.combo, COMBO_CAP) + "× combo</span>"
+      ? '<span class="combo">' + Math.min(state.combo, COMBO_CAP) + "\u00d7</span>"
       : "";
 
     return (
-      '<div class="gameHead">' + gauge +
-      '<div class="gameMeta"><span class="score">' + state.score + "</span>" +
-      sub + combo + "</div></div>"
+      '<div class="gameHead"><span class="score">' + (state.id === "survival" ? state.right : state.score) + "</span>" +
+      combo + sub + gauge + "</div>"
     );
   }
 
@@ -328,12 +306,6 @@
     wrap.innerHTML = statusBar();
     const fresh = wrap.firstChild;
     if (fresh) head.replaceWith(fresh);
-  }
-
-  function tickColor(pct) {
-    if (pct <= 17) return "var(--bad)";
-    if (pct <= 45) return "var(--warn)";
-    return "var(--accent)";
   }
 
   function renderRound(view) {
@@ -353,24 +325,21 @@
     const q = state.q;
     if (q.kind === "meaning") {
       return (
-        '<div class="card"><div class="prompt">What does it mean?</div>' +
-        '<div class="bigWord">' + esc(q.word) + "</div></div>" +
+        '<div class="ask"><div class="prompt">What does it mean?</div>' +
+        ctx.Ink.bigWord(esc(q.word)) + "</div>" +
         '<div class="choices">' +
-        q.options.map(w => {
+        q.options.map((w, i) => {
           const r = ctx.ALL_WORDS.get(w);
-          return '<button class="choice" data-answer="' + esc(w) + '">' +
-            esc(r ? r.def : w) + "</button>";
+          return ctx.Ink.option(i, 'data-answer="' + esc(w) + '"', esc(r ? r.def : w));
         }).join("") +
         "</div>"
       );
     }
     return (
-      '<div class="card"><div class="prompt">Which word means this?</div>' +
+      '<div class="ask"><div class="prompt">Which word means this?</div>' +
       '<div class="bigDef">' + esc(q.rec.def) + "</div></div>" +
       '<div class="choices">' +
-      q.options.map(w =>
-        '<button class="choice" data-answer="' + esc(w) + '"><b>' + esc(w) + "</b></button>"
-      ).join("") +
+      q.options.map((w, i) => ctx.Ink.option(i, 'data-answer="' + esc(w) + '"', esc(w))).join("") +
       "</div>"
     );
   }
@@ -385,8 +354,8 @@
 
         view.querySelectorAll(".choice").forEach(b => {
           b.disabled = true;
-          if (b.dataset.answer === state.q.word) b.classList.add("correct");
-          else if (b === btn) b.classList.add("wrong");
+          if (b.dataset.answer === state.q.word) ctx.Ink.grade(b, true, b === btn);
+          else if (b === btn) ctx.Ink.grade(b, false, true);
         });
 
         ctx.Store.record(state.q.word, correct, {
@@ -421,7 +390,7 @@
     const panel = document.createElement("div");
     panel.className = "missCard";
     panel.innerHTML =
-      "<b>" + esc(state.q.word) + "</b> — " + esc(state.q.rec.def);
+      "<b>" + esc(state.q.word) + "</b>: " + esc(state.q.rec.def);
     const quit = document.getElementById("quitGame");
     if (quit) quit.parentNode.insertBefore(panel, quit);
   }
@@ -445,7 +414,7 @@
     } else {
       el.textContent = ok
         ? ["Nice", "Yes", "Got it", "Sharp"][Math.floor(Math.random() * 4)] +
-          (state.combo > 2 ? " ×" + Math.min(state.combo, COMBO_CAP) : "")
+          (state.combo > 2 ? " \u00d7" + Math.min(state.combo, COMBO_CAP) : "")
         : "Missed";
     }
     document.body.appendChild(el);
@@ -479,15 +448,15 @@
     const placed = state.placed;
 
     return (
-      '<div class="card"><div class="prompt">Build the word that means:</div>' +
+      '<div class="ask"><div class="prompt">Build the word that means</div>' +
       '<div class="bigDef">' + esc(q.rec ? q.rec.def : "") + "</div>" +
-      '<p class="small muted">' + q.answer.length + " parts · starts with <b>" +
+      '<p class="small muted">' + q.answer.length + " parts, starts with <b>" +
       esc(q.word[0].toUpperCase()) + "</b></p>" +
       '<div class="slotRow">' +
       (placed.length
         ? placed.map((t, i) =>
             '<button class="tile placed" data-remove="' + i + '">' + esc(t) + "</button>"
-          ).join('<span class="joiner">+</span>')
+          ).join("")
         : '<span class="slotHint">tap the parts below, in order</span>') +
       "</div></div>" +
       '<div class="tileTray">' +
@@ -517,6 +486,7 @@
         if (usedTile(i)) return;
         state.usedIdx.push(i);
         state.placed.push(state.q.tiles[i]);
+        ctx.Ink.sound("pencil");
         render(view);
       });
     });
@@ -541,16 +511,17 @@
         ctx.Store.record(state.q.word, correct, { recall: true });
         if (correct) scoreCorrect();
         else scoreWrong(state.q.word);
+        state.marks[state.round - 1] = correct ? "right" : "missed";
         const meme = memeFor(correct);
-        flash(correct);
+        ctx.Ink.sound(correct ? "right" : "wrong");
         refreshStatus(view);
 
         const panel = document.createElement("div");
-        panel.className = "card";
+        panel.className = "after";
         panel.innerHTML =
+          '<div class="feedback ' + (correct ? "ok" : "no") + '"><span>' +
+          (correct ? "Correct" : "It was " + ctx.esc(state.q.word)) + "</span></div>" +
           memeChip(meme, correct) +
-          '<div class="feedback ' + (correct ? "ok" : "no") + '">' +
-          (correct ? "Correct" : "It was " + ctx.esc(state.q.word)) + "</div>" +
           ctx.splitHTML(state.q.word, { showExamples: false, allowTeach: false });
         view.insertBefore(panel, document.getElementById("quitGame"));
         check.disabled = true;
@@ -576,16 +547,10 @@
     const rec = state.record || {};
 
     view.innerHTML =
-      '<div class="card center">' +
-      '<div class="trophy ' + (rec.isBest ? "best" : pct >= 70 ? "good" : "low") +
-      '">' + ctx.icon(rec.isBest ? "trophy" : pct >= 70 ? "check" : "repeat",
-      "hugeIcon") + "</div>" +
-      '<h2 style="margin:6px 0 2px">' +
-      (state.id === "survival" ? state.right + " in a row" : state.score + " points") +
-      "</h2>" +
-      (rec.isBest
-        ? '<p class="bestTag">New best</p>'
-        : '<p class="muted">Best: ' + (rec.best || 0) + "</p>") +
+      '<div class="result">' + (state.id === "survival"
+        ? '<div class="doneNum">' + ctx.Ink.ring() + state.right + "</div><p>right before the erasers ran out</p>"
+        : '<div class="doneNum">' + ctx.Ink.ring() + state.score + "</div><p>points</p>") +
+      '<p class="penNote big">' + (rec.isBest ? "New best!" : "Best so far: " + (rec.best || 0)) + "</p>" +
       memeChip(gameOverMeme(pct, rec.isBest), rec.isBest || pct >= 50) +
       "</div>" +
       '<div class="statGrid">' +
@@ -595,13 +560,8 @@
       ctx.stat("×" + Math.min(state.bestCombo, COMBO_CAP), "best combo") +
       "</div>" +
       (state.missed.length
-        ? '<div class="sectionTitle">Worth another look</div><div class="list">' +
-          state.missed.slice(0, 8).map(w => {
-            const r = ctx.ALL_WORDS.get(w);
-            return '<button class="listItem" data-word="' + esc(w) + '"><span>' +
-              '<span class="lw">' + esc(w) + '</span><span class="ld">' +
-              esc(r ? r.def : "") + "</span></span></button>";
-          }).join("") + "</div>"
+        ? '<h3 class="sectionTitle">Worth another look</h3><div class="list">' +
+          state.missed.slice(0, 8).map(ctx.wordRow).join("") + "</div>"
         : "") +
       '<button class="btn primary wide" id="againGame" style="margin-top:14px">' +
       "Play " + esc(game.name) + " again</button>" +
@@ -611,9 +571,6 @@
     document.getElementById("menuGame").addEventListener("click", () => {
       stop();
       renderMenu(view);
-    });
-    view.querySelectorAll(".listItem[data-word]").forEach(btn => {
-      btn.addEventListener("click", () => ctx.showWordDetail(btn.dataset.word));
     });
   }
 

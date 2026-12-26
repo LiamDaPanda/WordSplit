@@ -1,13 +1,13 @@
 {
-  "name": "WordSplit — Vocabulary by Word Parts",
+  "name": "WordSplit: vocabulary by word parts",
   "short_name": "WordSplit",
-  "description": "Break SSAT and SAT vocabulary into prefixes, roots, and suffixes, then study it with flashcards and quizzes.",
+  "description": "Break SSAT vocabulary into prefixes, roots, and suffixes, then study it with flashcards and quizzes.",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#0b1020",
-  "theme_color": "#0b1020",
+  "background_color": "#fbfcfa",
+  "theme_color": "#fbfcfa",
   "categories": ["education", "productivity"],
   "icons": [
     { "src": "icons/icon-180.png", "sizes": "180x180", "type": "image/png" },

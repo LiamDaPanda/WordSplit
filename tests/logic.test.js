@@ -156,6 +156,8 @@ test("the offline list matches what the page loads", () => {
   const listed = [...sw.matchAll(/^\s+(v\()?"\.\/([^"]*)"/gm)].map(m => ({ path: m[2], versioned: !!m[1] }));
   listed.filter(a => a.path).forEach(a => assert.ok(fs.existsSync(path.join(ROOT, a.path)), a.path + " is listed but missing"));
   const names = new Set(listed.map(a => a.path));
+  [...fs.readFileSync(path.join(ROOT, "css/styles.css"), "utf8").matchAll(/url\("\.\.\/([^"]+)"\)/g)].forEach(m =>
+    assert.ok(sw.includes('"./' + m[1] + '"'), m[1] + " is not cached"));
   [...page.matchAll(/(?:src|href)="((?:js|css)\/[^"]+)"/g)].forEach(m => {
     const [file, v] = m[1].split("?v=");
     assert.equal(v, version, file + " is not on version " + version);
