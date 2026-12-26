@@ -2,3 +2,9 @@ node_modules/
 package-lock.json
 .DS_Store
 __pycache__/
+ios/web/
+ios/build/
+ios/*.xcodeproj/
+ios/Info.plist
+ios/Payload/
+ios/*.ipa

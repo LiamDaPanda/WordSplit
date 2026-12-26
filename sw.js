@@ -5,7 +5,7 @@
  * the address of each script so that a new page can only ever load the scripts
  * it was written with: without it, the first open after an update pairs the
  * new page with the old scripts still in the cache. */
-const VERSION = 17;
+const VERSION = 18;
 const CACHE = "wordsplit-v" + VERSION;
 const v = path => path + "?v=" + VERSION;
 

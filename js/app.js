@@ -1907,12 +1907,13 @@
       '<button class="btn bad wide" id="resetBtn" style="margin-top:12px">Reset all progress</button>' +
       "</div>" +
 
+      (location.protocol === "wordsplit:" ? "" : /* already installed */
       '<h3 class="sectionTitle">Add to Home Screen</h3><div class="card small muted">' +
       "<p style=\"margin-top:0\">In Safari, tap the <b>Share</b> button, then " +
       "<b>Add to Home Screen</b>. WordSplit then opens full screen and works " +
       "with no connection. All " + ALL_WORDS.size + " words and " +
       (MORPHEMES.prefix.length + MORPHEMES.root.length + MORPHEMES.suffix.length) +
-      " word parts are stored on the device.</p></div>" +
+      " word parts are stored on the device.</p></div>") +
       '<p class="small muted center">Synonyms, opposites and extra definitions from ' +
       '<a href="https://wordnet.princeton.edu/">WordNet</a>, \u00a9 Princeton University. ' +
       '<a href="licenses/WORDNET.txt">Licence</a>.</p>';
