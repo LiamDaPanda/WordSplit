@@ -56,16 +56,16 @@
     const past = ctx.Store.getTests().slice(-6);
     view.innerHTML =
       ctx.backButton() +
-      '<div class="card"><p style="margin-top:0">Synonyms first, then analogies. Skip anything and come back to it. ' +
+      '<div class="rules"><p>Synonyms first, then analogies. Skip anything and come back to it. ' +
       "When the clock runs out, the test ends.</p>" +
       '<div class="scoreRules"><span><b>+1</b> right</span><span><b>0</b> blank</span><span><b>−¼</b> wrong</span></div>' +
       '<p class="small muted" style="margin-bottom:0">Cross out even one choice and guessing is worth it.</p></div>' +
       Object.keys(SIZES).map(k => {
         const z = SIZES[k];
-        return '<button class="modeCard" data-size="' + k + '"><span><span class="mName">' + z.name + '</span><span class="mDesc">' +
+        return '<button class="rowBtn" data-size="' + k + '"><span><span class="mName">' + z.name + '</span><span class="mDesc">' +
           z.each * 2 + " questions, " + z.minutes + " minutes</span></span></button>";
       }).join("") +
-      (past.length ? '<div class="sectionTitle">Your tests</div><div class="card">' + past.slice().reverse().map(t =>
+      (past.length ? '<h3 class="sectionTitle">Your tests</h3><div class="card">' + past.slice().reverse().map(t =>
         '<div class="pastTest"><span>' + new Date(t.at).toLocaleDateString(undefined, { month: "short", day: "numeric" }) +
         ' <span class="muted">' + t.of + ' questions</span></span><span class="bar"><i style="width:' +
         Math.max(0, 100 * t.raw / t.of) + '%"></i></span><b>' + nice(t.raw) + "</b></div>").join("") + "</div>" : "");
@@ -101,7 +101,7 @@
       '<div class="testTop"><span class="testClock" id="testClock"></span>' +
       '<button class="pill" id="testGrid">' + (test.at + 1) + " of " + n + "</button>" +
       '<button class="pill" id="testEnd">Finish</button></div>' +
-      '<div class="progressbar"><i style="width:' + 100 * test.answers.filter(a => a !== null).length / n + '%"></i></div>' +
+      '<div class="answers">' + test.answers.map((a, i) => '<i class="' + (i === test.at ? "at" : a !== null ? "right" : "") + '"></i>').join("") + "</div>" +
       ctx.questionHTML(q) +
       '<div class="testNav"><button class="btn" id="testBack"' + (test.at ? "" : " disabled") + ">Back</button>" +
       '<button class="btn" id="testFlag" aria-pressed="' + test.flags[test.at] + '">' + (test.flags[test.at] ? "Marked" : "Mark") + "</button>" +
@@ -116,9 +116,10 @@
       test.answers[test.at] = test.answers[test.at] === i ? null : i;
       save();
       paint();
+      ctx.Ink.sound("pencil");
       if (test.at + 1 < n) document.getElementById("testNext").textContent = test.answers[test.at] === null ? "Skip" : "Next";
     }));
-    const move = to => { test.at = to; save(); render(view); };
+    const move = to => { test.at = to; save(); ctx.Ink.sound("page"); render(view); ctx.Ink.turn(view); };
     document.getElementById("testBack").addEventListener("click", () => move(test.at - 1));
     document.getElementById("testNext").addEventListener("click", () => (test.at + 1 === n ? grid(view) : move(test.at + 1)));
     document.getElementById("testFlag").addEventListener("click", () => { test.flags[test.at] = !test.flags[test.at]; save(); render(view); });
@@ -146,7 +147,7 @@
     view.innerHTML =
       '<div class="testTop"><span class="testClock" id="testClock"></span></div>' +
       ["synonym", "analogy"].map(type =>
-        '<div class="sectionTitle">' + (type === "synonym" ? "Synonyms" : "Analogies") + '</div><div class="testGrid">' +
+        '<h3 class="sectionTitle">' + (type === "synonym" ? "Synonyms" : "Analogies") + '</h3><div class="testGrid">' +
         test.qs.map((q, i) => q.type !== type ? "" :
           '<button data-q="' + i + '" class="' + (test.answers[i] !== null ? "done" : "") + (test.flags[i] ? " flagged" : "") +
           '" aria-label="Question ' + (i + 1) + (test.answers[i] !== null ? ", answered" : ", blank") + (test.flags[i] ? ", marked" : "") + '">' +
@@ -186,14 +187,14 @@
     const missed = t.qs.map((q, i) => [q, t.answers[i], i]).filter(([q, a]) => a === null || !q.options[a].right);
     const lost = r.wrong / 4;
     host.innerHTML =
-      '<div class="card center"><div class="doneNum">' + nice(r.raw) + "<span>/" + t.qs.length + "</span></div>" +
-      '<p class="muted" style="margin:0">raw score' + (ranOut ? ", when time ran out" : " in " + took) + "</p>" +
+      '<div class="result">' + ctx.scoreHTML(nice(r.raw), t.qs.length) +
+      '<p>raw score' + (ranOut ? ", when time ran out" : " in " + took) + "</p>" +
       '<div class="scoreRules"><span><b>' + r.right + "</b> right</span><span><b>" + r.blank + "</b> blank</span><span><b>" + r.wrong + "</b> wrong</span></div></div>" +
       '<div class="statGrid"><div class="stat"><span class="sv">' + r.synonym.join("/") + '</span><span class="sl">synonyms</span></div>' +
       '<div class="stat"><span class="sv">' + r.analogy.join("/") + '</span><span class="sl">analogies</span></div></div>' +
       (lost ? '<p class="small muted">Wrong answers cost you ' + lost + " point" + (lost === 1 ? "" : "s") +
         ". The real test turns the raw score into a scaled one that depends on that day's form, so this app does not guess it.</p>" : "") +
-      (missed.length ? '<div class="sectionTitle">Go over these</div>' + missed.map(([q, a, i]) =>
+      (missed.length ? '<h3 class="sectionTitle">Go over these</h3>' + missed.map(([q, a, i]) =>
         '<details class="card missed"><summary><span class="missNo">' + (i + 1) + "</span><b>" +
         ctx.esc(q.type === "synonym" ? q.word : q.prompt + "…") + '</b><span class="small muted">' + (a === null ? "blank" : "you said " + ctx.esc(q.options[a].text)) +
         '</span><span class="small okText">' + ctx.esc(q.options.find(o => o.right).text) + "</span></summary>" + ctx.explain(q) + "</details>").join("") : "") +

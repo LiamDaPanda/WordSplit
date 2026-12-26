@@ -11,7 +11,7 @@ const { chromium } = require("playwright");
 
 const ROOT = path.join(__dirname, "..");
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".jpg": "image/jpeg",
-  ".png": "image/png", ".webmanifest": "application/manifest+json", ".txt": "text/plain" };
+  ".png": "image/png", ".webmanifest": "application/manifest+json", ".txt": "text/plain", ".woff2": "font/woff2" };
 let server, browser, URL_;
 
 function serve(edit) {
@@ -164,6 +164,42 @@ test("looking words up", async () => {
   const extra = await page.evaluate(() => window.WS_COMMON.split(" ").find(w => w.length === 7));
   assert.match(await look(extra), /Meaning:/i);
   assert.match(await look("<img src=x onerror=alert(1)>"), /Not|Letters|letters/);
+  await close(page);
+});
+
+test("an answer is marked on the page, and Reduce Motion drops the confetti", async () => {
+  for (const reducedMotion of ["no-preference", "reduce"]) {
+    const page = await open({ context: { reducedMotion } });
+    await page.click('[data-view="study"]');
+    await page.click('[data-mode="meaning"]');
+    const word = await page.textContent(".bigWord");
+    await page.click('.choice[data-word="' + word + '"]');
+    assert.equal(await page.locator(".choice.correct.picked svg.mark").count(), 1);
+    assert.equal(await page.locator(".punch").count(), reducedMotion === "reduce" ? 0 : 1);
+    await page.waitForFunction(() => !document.querySelector(".punch"));
+    await page.click(".nextBtn");
+    assert.equal(await page.locator(".answers .right").count(), 1);
+    await close(page);
+  }
+});
+
+test("a split word is cut into its parts, in order", async () => {
+  const page = await open();
+  await page.click('[data-view="explore"]');
+  await page.fill("#splitInput", "incredible");
+  await page.click("#splitGo");
+  assert.equal((await page.locator(".pieceText").allTextContents()).join(""), "incredible");
+  await page.waitForSelector(".pieces.cut");
+  await close(page);
+});
+
+test("sounds can be turned off, and stay off", async () => {
+  const page = await open();
+  await page.click('[data-view="settings"]');
+  await page.uncheck("#sounds");
+  await page.reload();
+  await page.click('[data-view="settings"]');
+  assert.equal(await page.isChecked("#sounds"), false);
   await close(page);
 });
 

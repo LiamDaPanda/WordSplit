@@ -5,7 +5,7 @@
  * the address of each script so that a new page can only ever load the scripts
  * it was written with: without it, the first open after an update pairs the
  * new page with the old scripts still in the cache. */
-const VERSION = 16;
+const VERSION = 17;
 const CACHE = "wordsplit-v" + VERSION;
 const v = path => path + "?v=" + VERSION;
 
@@ -22,6 +22,7 @@ const ASSETS = [
   v("./js/lexicon.js"),
   v("./js/smart.js"),
   v("./js/ssat.js"),
+  v("./js/ink.js"),
   v("./js/memes.js"),
   v("./js/analogy.js"),
   v("./js/game.js"),
@@ -33,6 +34,11 @@ const ASSETS = [
   v("./js/data/analogies.js"),
   "./js/data/dictionary.json",
   "./licenses/WORDNET.txt",
+  "./licenses/FONTS.txt",
+  "./fonts/besley.woff2",
+  "./fonts/franklin.woff2",
+  "./fonts/pen.woff2",
+  "./fonts/anton.woff2",
   "./memes/acrobat.jpg",
   "./memes/ava.jpg",
   "./memes/badouzi.jpg",

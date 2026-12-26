@@ -86,6 +86,14 @@ whole words alone.
 If a split looks wrong, tap **Show other readings** and pick the right one. That
 word keeps your answer, and similar words shift with it.
 
+## How it looks
+
+The app is a test paper, and a chalkboard in dark mode. `css/styles.css` keeps to
+four inks. Green is the printed form. Graphite is what you fill in. Red pen is the
+marking. Highlighters are only for word parts: pink prefix, yellow root, blue
+suffix. `js/ink.js` draws the marks and makes the sounds from scratch, so there are
+no sound files. With Reduce Motion on, nothing moves.
+
 ## Memes
 
 Every answer gets one of 43 photos with a caption: Grumpy Cat, Serious Cat, the
@@ -135,6 +143,7 @@ js/learn.js            learns from your corrections, on the device
 js/lexicon.js          synonyms, opposites, suggestions
 js/analogy.js          how two words are related by their parts
 js/game.js             the three games
+js/ink.js              pencil, pen, stickers, the cut, sounds
 js/memes.js            captions, photos and credits
 js/data/               word lists, WordNet data, the analogy bank
 tools/                 training, measuring, and fetching data and photos
@@ -147,7 +156,8 @@ the `pages` concurrency group cancels the built-in build.
 
 Synonyms, opposites and the extra definitions come from
 [WordNet](https://wordnet.princeton.edu/) 3.1, © Princeton University, under the
-licence in `licenses/WORDNET.txt`. Photo credits are in the app's Settings.
+licence in `licenses/WORDNET.txt`. The fonts (Besley, Libre Franklin, Nanum Pen
+Script, Anton) are under the SIL Open Font License, in `licenses/FONTS.txt`. Photo credits are in the app's Settings.
 
 The word lists were put together for this app. They are not an official SSAT list,
 and the app is not connected to the test's makers.

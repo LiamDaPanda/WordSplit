@@ -15,6 +15,7 @@
     speakWords: false,
     autoAdvanceMs: 0,
     dailyGoal: 20,
+    sounds: true,
     adaptiveSplit: true,
     memes: true,
     builtinMemes: true,
