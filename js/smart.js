@@ -171,7 +171,7 @@
         parts.set(p.entry.id, row);
       });
       if (e.wrong >= 2 && e.wrong >= e.right) hard.push([e.wrong - e.right, w]);
-      Object.keys(e.mix || {}).forEach(o => { if (ctx.rec(o)) mixups.push([e.mix[o], w, o]); });
+      Object.keys(e.mix || {}).forEach(o => { if (e.mix[o] >= 2 && ctx.rec(o)) mixups.push([e.mix[o], w, o]); });
     });
     const weak = [...parts.values()]
       .filter(r => r.wrong >= 2 && r.words.length >= 2 && r.wrong / (r.right + r.wrong) >= 0.4)

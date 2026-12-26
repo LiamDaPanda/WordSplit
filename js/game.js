@@ -73,8 +73,8 @@
     const scores = ctx.Store.getGameStats();
 
     view.innerHTML =
-      '<p class="muted" style="margin-top:0">Same words as Study, played against ' +
-      "a clock. Everything you answer still counts toward your progress.</p>" +
+      '<p class="muted" style="margin-top:0">The same words, as a game. ' +
+      "Everything you answer still counts toward your progress.</p>" +
       GAMES.map(g => {
         const s = scores[g.id] || { best: 0, played: 0 };
         return (

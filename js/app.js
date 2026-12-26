@@ -232,9 +232,9 @@
    * outline, laid over the bottom. The caption the meme was saved with wins;
    * otherwise the generated line rides along. */
   function memeCardHTML(img, fallbackLine, correct) {
-    const caption = img.caption || fallbackLine || "";
+    const caption = img.plain ? "" : img.caption || fallbackLine || "";
     return (
-      '<figure class="memeCard ' + (correct ? "ok" : "no") + '">' +
+      '<figure class="memeCard ' + (correct ? "ok" : "no") + (img.plain ? " plain" : img.top ? " top" : "") + '">' +
       '<img src="' + esc(img.url) + '" alt="" loading="lazy">' +
       (caption
         ? '<figcaption class="memeCap">' + esc(caption) + "</figcaption>"
@@ -794,7 +794,7 @@
             '<span class="t-' + r.entry.kind + '"><b>' + esc(r.entry.key) + "</b></span><span>" + esc(r.entry.meaning.split(",")[0]) +
             '</span><span class="muted small">missed ' + r.wrong + " of " + (r.right + r.wrong) + "</span></button>").join("") +
           look.mixups.slice(0, 2).map(m => '<div class="trouble"><span><b>' + esc(m.word) + "</b> or <b>" + esc(m.picked) +
-            '</b></span><span class="muted small">mixed up ' + (m.n === 1 ? "once" : m.n + " times") + "</span></div>").join("") +
+            '</b></span><span class="muted small">mixed up ' + m.n + " times</span></div>").join("") +
           (look.hard.length >= 3 ? '<button class="btn wide" id="fixHard" style="margin-top:12px">Work on your ' + look.hard.length + " hardest words</button>" : "") +
           "</div>" : "") +
 
@@ -877,7 +877,7 @@
     let group = "";
     view.innerHTML =
       '<button class="testCard" id="openTest"><span class="testMark">' + icon("clock", "gIcon") + "</span>" +
-      '<span><span class="mName">Practice test</span><span class="mDesc">The real verbal section: 30 synonyms, ' +
+      '<span><span class="mName">Practice test</span><span class="mDesc">Same shape as the real verbal section: 30 synonyms, ' +
       "30 analogies, 30 minutes.</span></span></button>" +
       MODES.map(m => {
         const head = m.group === group ? "" : '<div class="sectionTitle">' + esc(m.group) + "</div>";
@@ -1612,7 +1612,7 @@
 
     view.innerHTML =
       '<input class="field" id="browseSearch" type="search" autocapitalize="none" ' +
-      'autocorrect="off" spellcheck="false" placeholder="Search ' + words.length.toLocaleString() + ' words by spelling or meaning…" value="' + esc(state.browseQuery || "") + '">' +
+      'autocorrect="off" spellcheck="false" placeholder="Search ' + words.length.toLocaleString() + ' words…" value="' + esc(state.browseQuery || "") + '">' +
       '<div class="chips" style="margin:12px 0">' +
       ["all", "new", "shaky", "learning", "mastered"].map(f =>
         '<button class="chip" data-filter="' + f + '" aria-pressed="' +
@@ -2016,7 +2016,6 @@
       Memes.Library.credits().map(c =>
         '<li><a href="' + esc(c.source) + '" target="_blank" rel="noopener">' +
         esc(c.title) + "</a> — " + esc(c.artist) +
-        (c.year ? ", " + esc(c.year) : "") +
         ' <a class="lic" href="' + esc(c.licenseUrl) + '" target="_blank" rel="noopener">' + esc(c.license) + "</a></li>"
       ).join("") + "</ul></details>" +
       "</div>"

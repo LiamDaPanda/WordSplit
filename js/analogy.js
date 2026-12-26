@@ -1,14 +1,11 @@
-/* WordSplit — analogies.
+/* WordSplit — how two words are related by their parts.
  *
- * The SSAT verbal section asks "A is to B as C is to what?", and the honest
- * way to get good at that is to see that the relation is usually *structural*:
- * benevolent is to malevolent as benediction is to malediction, because both
- * pairs swap the same prefix over the same root.
+ * benevolent is to malevolent as benediction is to malediction: the same prefix
+ * swapped over the same root. This is a way to learn words, not what the SSAT
+ * asks; its analogies are about meaning, and js/ssat.js writes those.
  *
- * Everything here is derived from the morpheme breakdown, so the relations it
- * reports are ones it can actually show you rather than assert. It does not
- * guess at meaning it has no evidence for — there is no embedding, no model,
- * no network call. Where two words have no shared structure it says so.
+ * Everything here comes from the breakdown, so it can always be shown. Where two
+ * words share no structure it says so.
  */
 (function () {
   /* Prefix pairs that genuinely reverse a word. Used only to label a swap
@@ -228,7 +225,7 @@
   }
 
   /* Pairs where both halves are on the study list come first: they are the
-   * ones worth learning, and the ones a quiz can legitimately ask about. */
+   * ones worth learning. */
   function rank(pairs) {
     const score = p =>
       (STUDY.has(p.a) ? 1 : 0) + (p.b == null || STUDY.has(p.b) ? 1 : 0);
@@ -239,67 +236,9 @@
     return STUDY.has(word);
   }
 
-  /* An A : B :: C : ? question, built only from relations that actually have
-   * a second instance — so every question has a defensible answer. */
-  function question(pickWrong) {
-    const map = build();
-    const slots = ["prefix", "suffix", "root"];
-    for (let tries = 0; tries < 220; tries++) {
-      const slot = slots[Math.floor(Math.random() * slots.length)];
-      const frames = [...map[slot].keys()];
-      if (!frames.length) continue;
-      const bucket = map[slot].get(frames[Math.floor(Math.random() * frames.length)]);
-      const variants = [...bucket.keys()].filter(k => k !== "");
-      if (variants.length < 2) continue;
-
-      /* two different values of the varying slot, over the same frame */
-      const i = Math.floor(Math.random() * variants.length);
-      let j = Math.floor(Math.random() * (variants.length - 1));
-      if (j >= i) j += 1;
-      const left = bucket.get(variants[i]);
-      const right = bucket.get(variants[j]);
-      if (!left.length || !right.length) continue;
-
-      /* the prompt pair should be study words too, so a question never
-       * turns on vocabulary the app never asked anyone to learn */
-      const a = left.find(w => STUDY.has(w)) || left[0];
-      const b = right.find(w => STUDY.has(w)) || right[0];
-      /* the second instance has to come from a different frame, or the
-       * "analogy" is just the same word pair written twice */
-      const pairs = analogues(a, b, 40)
-        .filter(p => p.a !== a && p.b !== b && STUDY.has(p.a) && STUDY.has(p.b));
-      if (!pairs.length) continue;
-      const pair = pairs[Math.floor(Math.random() * pairs.length)];
-
-      const rel = relate(a, b);
-      /* None of the three prompt words may turn up as a distractor: seeing
-       * "revert" offered as the answer to "revert is to ?" is a puzzle about
-       * the question, not about the relation. */
-      const banned = new Set([a, b, pair.a, pair.b]);
-      const wrong = (pickWrong ? pickWrong(pair.b, 6) : [])
-        .filter(w => !banned.has(w)).slice(0, 3);
-      if (wrong.length < 3) continue;
-      return {
-        a, b, c: pair.a, answer: pair.b,
-        relation: rel,
-        options: shuffle([pair.b].concat(wrong))
-      };
-    }
-    return null;
-  }
-
-  function shuffle(arr) {
-    const out = arr.slice();
-    for (let i = out.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [out[i], out[j]] = [out[j], out[i]];
-    }
-    return out;
-  }
-
   function analysable() {
     return SPLIT.size;
   }
 
-  window.WordAnalogy = { index, relate, analogues, question, analysable, isStudy };
+  window.WordAnalogy = { index, relate, analogues, analysable, isStudy };
 })();
