@@ -17,6 +17,24 @@ No account, no tracking, no build step. After one visit it works offline.
 1. Open the link above in **Safari**.
 2. Tap **Share**, then **Add to Home Screen**.
 
+## Install it as an iPhone app (.ipa)
+
+The same app also builds as a native one, for iOS 16.4 or later.
+
+1. Open the **Actions** tab on GitHub, pick **iOS app**, open the latest run and
+   download **WordSplit-ipa**. Unzip it to get `WordSplit.ipa`.
+2. On a computer, use [Sideloadly](https://sideloadly.io) or
+   [AltStore](https://altstore.io) to put it on the phone. They sign it with your
+   own Apple ID.
+3. On iOS, turn on **Developer Mode** (Settings, Privacy & Security) and trust your
+   Apple ID (Settings, General, VPN & Device Management).
+
+With a free Apple ID the app stops opening after 7 days, until it is installed
+again. The native app and the website keep separate progress.
+
+The code is in `ios/`. `.github/workflows/ios.yml` builds it and tests it in the
+simulator.
+
 ## What's in it
 
 | | |
