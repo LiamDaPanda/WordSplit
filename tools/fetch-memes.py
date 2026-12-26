@@ -38,7 +38,7 @@ import time
 FREE = re.compile(r"^(public domain|cc0|cc by)", re.I)
 NONFREE = re.compile(r"-nc|-nd|noncommercial|noderiv", re.I)
 
-UA = "WordSplit-build/1.0 (https://github.com/LiamDaPanda/WordSplit; asset sourcing)"
+UA = "reaction-image-fetcher/1.0"
 API = "https://commons.wikimedia.org/w/api.php"
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir, "memes")
 

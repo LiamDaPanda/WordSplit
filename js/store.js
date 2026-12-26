@@ -1,12 +1,12 @@
 /* WordSplit — settings and progress, persisted to localStorage.
- * Progress uses a Leitner box schedule: a correct answer promotes a word to
- * the next box and pushes its due date out; a miss sends it back to box 0.
+ * How long each word will be remembered is estimated by FSRS (see "memory").
  */
 (function () {
   const SETTINGS_KEY = "wordsplit.settings.v1";
   const PROGRESS_KEY = "wordsplit.progress.v1";
   const STATS_KEY = "wordsplit.stats.v1";
   const GAMES_KEY = "wordsplit.games.v1";
+  const TESTS_KEY = "wordsplit.tests.v1";
 
   const DEFAULT_SETTINGS = {
     sessionLength: 20,
@@ -14,7 +14,7 @@
     showHints: true,
     speakWords: false,
     autoAdvanceMs: 0,
-    hardestFirst: false,
+    dailyGoal: 20,
     adaptiveSplit: true,
     memes: true,
     builtinMemes: true,
@@ -23,9 +23,56 @@
     questionSeconds: 30
   };
 
-  /* days until a word in each box comes back around */
-  const BOX_INTERVALS = [0, 1, 2, 4, 8, 16, 32];
   const DAY = 86400000;
+
+  /* ---------- memory ----------
+   *
+   * FSRS-4.5, the open scheduler used by Anki, with its published default
+   * parameters. Every word has a stability (days until recall falls to 90%)
+   * and a difficulty (1-10). Getting a word right just as it was fading makes
+   * it last much longer; getting it right a minute after seeing it proves
+   * little, and the maths knows the difference. The old version moved words
+   * through fixed boxes and could not tell those two apart.
+   * https://github.com/open-spaced-repetition/fsrs4anki/wiki/The-Algorithm
+   */
+  const P = [0.5701, 1.4436, 4.1386, 10.9355, 5.1443, 1.2006, 0.8627, 0.0362, 1.629,
+    0.1342, 1.0166, 2.1174, 0.0839, 0.3204, 1.4676, 0.219, 2.8237];
+  const MISS = 1;
+  const HARD = 2;
+  const GOOD = 3;
+  const EASY = 4;
+  const between = (lo, v, hi) => Math.max(lo, Math.min(hi, v));
+  const firstDifficulty = g => between(1, P[4] - (g - 3) * P[5], 10);
+
+  function fade(days, stability) {
+    return Math.pow(1 + (19 / 81) * Math.max(0, days) / stability, -0.5);
+  }
+
+  function step(e, grade, now) {
+    if (!e.s) {
+      return { s: P[grade - 1], d: firstDifficulty(grade) };
+    }
+    const r = fade((now - (e.last || now)) / DAY, e.s);
+    const d = between(1, P[7] * P[4] + (1 - P[7]) * (e.d - P[6] * (grade - 3)), 10);
+    if (grade === MISS) {
+      const s = P[11] * Math.pow(e.d, -P[12]) * (Math.pow(e.s + 1, P[13]) - 1) * Math.exp(P[14] * (1 - r));
+      return { s: between(0.1, Math.min(s, e.s), 3650), d };
+    }
+    const bonus = grade === HARD ? P[15] : grade === EASY ? P[16] : 1;
+    const grow = Math.exp(P[8]) * (11 - e.d) * Math.pow(e.s, -P[9]) * (Math.exp(P[10] * (1 - r)) - 1) * bonus;
+    return { s: between(0.1, e.s * (1 + grow), 3650), d };
+  }
+
+  /* Words studied under the old boxes keep their history: the box's interval
+   * was a guess at the same quantity. */
+  const OLD_BOX_DAYS = [0.4, 1, 2, 4, 8, 16, 32];
+  function adopt(e) {
+    if (e.seen && !e.s) {
+      e.s = OLD_BOX_DAYS[e.box] || 0.4;
+      e.d = between(1, 4 + 5 * (e.wrong / e.seen), 10);
+    }
+    return e;
+  }
 
   function read(key, fallback) {
     try {
@@ -47,6 +94,7 @@
 
   let settings = Object.assign({}, DEFAULT_SETTINGS, read(SETTINGS_KEY, {}));
   let progress = read(PROGRESS_KEY, {});
+  Object.keys(progress).forEach(w => adopt(progress[w]));
   let stats = Object.assign(
     { studied: 0, correct: 0, streak: 0, lastDay: null, days: [] },
     read(STATS_KEY, {})
@@ -72,39 +120,107 @@
     return e.due <= (now || Date.now());
   }
 
-  /* Words never seen count as new; everything else is scheduled. */
-  function record(word, correct) {
+  /* Records one answer.
+   *   how.recall  produced from memory (typed, built) rather than recognised
+   *   how.slow    right, but only just inside the time
+   *   how.hinted  right with help on screen
+   *   how.mixup   the word whose answer was picked instead */
+  function record(word, correct, how) {
+    const h = how || {};
+    const now = Date.now();
     const e = entry(word);
+    const grade = !correct ? MISS : h.slow || h.hinted ? HARD : h.recall ? EASY : GOOD;
+    if (!e.seen) noteFirst(word, correct, h);
+    Object.assign(e, step(e, grade, now));
     e.seen += 1;
-    if (correct) {
-      e.right += 1;
-      e.box = Math.min(e.box + 1, BOX_INTERVALS.length - 1);
-    } else {
+    if (correct) e.right += 1;
+    else {
       e.wrong += 1;
-      e.box = 0;
+      if (h.mixup && h.mixup !== word) {
+        e.mix = e.mix || {};
+        e.mix[h.mixup] = (e.mix[h.mixup] || 0) + 1;
+      }
     }
-    e.due = Date.now() + BOX_INTERVALS[e.box] * DAY;
-    e.last = Date.now();
+    e.last = now;
+    e.due = now + Math.max(correct ? 1 : 0.007, correct ? e.s : 0) * DAY;
     progress[word] = e;
     write(PROGRESS_KEY, progress);
 
+    touch(correct);
+  }
+
+  /* Counts an answer toward the day, whether or not it was about one word. */
+  function touch(correct) {
     stats.studied += 1;
     if (correct) stats.correct += 1;
     touchDay();
+    stats.today = (stats.today || 0) + 1;
+    stats.log = stats.log || {};
+    stats.log[stats.lastDay] = stats.today;
+    const kept = Object.keys(stats.log).sort().slice(-120);
+    if (kept.length < Object.keys(stats.log).length) {
+      stats.log = Object.fromEntries(kept.map(k => [k, stats.log[k]]));
+    }
     write(STATS_KEY, stats);
   }
 
+  /* First tries are the only clean evidence of what someone knew before the
+   * app taught them, so they are tallied by how rare the word is. */
+  let tierOf = () => 0;
+  function noteFirst(word, correct, h) {
+    if (h.recall || !h.options) return;
+    const t = tierOf(word);
+    stats.first = stats.first || {};
+    const row = stats.first[t] || [0, 0, 0];
+    stats.first[t] = [row[0] + (correct ? 1 : 0), row[1] + 1, row[2] + 1 / h.options];
+  }
+
+  /* The day is the student's, not Greenwich's. Counting in UTC ended a streak
+   * at dinner time in California. */
+  function dayKey(time) {
+    const d = new Date(time);
+    return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" +
+      String(d.getDate()).padStart(2, "0");
+  }
+  function dayBefore(key) {
+    const [y, m, d] = key.split("-").map(Number);
+    return dayKey(new Date(y, m - 1, d - 1, 12).getTime());
+  }
+
   function touchDay() {
-    const today = new Date().toISOString().slice(0, 10);
+    const today = dayKey(Date.now());
     if (stats.lastDay === today) return;
-    const yesterday = new Date(Date.now() - DAY).toISOString().slice(0, 10);
-    stats.streak = stats.lastDay === yesterday ? (stats.streak || 0) + 1 : 1;
+    stats.streak = stats.lastDay === dayBefore(today) ? (stats.streak || 0) + 1 : 1;
     stats.lastDay = today;
+    stats.today = 0;
     stats.days = (stats.days || []).concat([today]).slice(-120);
   }
 
   function getStats() {
-    return Object.assign({}, stats);
+    const today = dayKey(Date.now());
+    const alive = stats.lastDay === today || stats.lastDay === dayBefore(today);
+    return Object.assign({}, stats, {
+      streak: alive ? stats.streak : 0,
+      today: stats.lastDay === today ? stats.today || 0 : 0,
+      log: Object.assign({}, stats.log)
+    });
+  }
+
+  /* Chance the word would be remembered right now, or null if never seen. */
+  function recall(word, now) {
+    const e = progress[word];
+    if (!e || !e.seen) return null;
+    return fade(((now || Date.now()) - e.last) / DAY, e.s);
+  }
+
+  /* ---------- practice tests ---------- */
+  let tests = read(TESTS_KEY, []);
+  function getTests() {
+    return tests.slice();
+  }
+  function recordTest(result) {
+    tests = tests.concat([result]).slice(-30);
+    write(TESTS_KEY, tests);
   }
 
   /* Per-game high scores. Returns whether this run beat the record so the
@@ -133,8 +249,8 @@
   function level(word) {
     const e = progress[word];
     if (!e || !e.seen) return "new";
-    if (e.box >= 5) return "mastered";
-    if (e.box >= 2) return "learning";
+    if (e.s >= 21) return "mastered";
+    if (e.s >= 3) return "learning";
     return "shaky";
   }
 
@@ -152,6 +268,8 @@
     progress = {};
     stats = { studied: 0, correct: 0, streak: 0, lastDay: null, days: [] };
     games = {};
+    tests = [];
+    write(TESTS_KEY, tests);
     write(PROGRESS_KEY, progress);
     write(STATS_KEY, stats);
     write(GAMES_KEY, games);
@@ -163,6 +281,13 @@
     entry,
     isDue,
     record,
+    recall,
+    touch,
+    fade,
+    setTiers: fn => { tierOf = fn; },
+    dayKey,
+    getTests,
+    recordTest,
     getStats,
     getGameStats,
     recordGame,

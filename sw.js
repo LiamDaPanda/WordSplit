@@ -1,24 +1,38 @@
 /* WordSplit service worker — precache the whole app so it runs with no
  * network at all once it has been added to the Home Screen. */
 
-const CACHE = "wordsplit-v15";
+/* Bump this, and the ?v= in index.html, with every release. The version is in
+ * the address of each script so that a new page can only ever load the scripts
+ * it was written with: without it, the first open after an update pairs the
+ * new page with the old scripts still in the cache. */
+const VERSION = 16;
+const CACHE = "wordsplit-v" + VERSION;
+const v = path => path + "?v=" + VERSION;
 
 const ASSETS = [
   "./",
   "./index.html",
   "./manifest.webmanifest",
-  "./css/styles.css",
-  "./js/morphemes.js",
-  "./js/splitter.js",
-  "./js/weights.js",
-  "./js/learn.js",
-  "./js/store.js",
-  "./js/memes.js",
-  "./js/analogy.js",
-  "./js/game.js",
-  "./js/app.js",
-  "./js/data/core.js",
-  "./js/data/ssat.js",
+  v("./css/styles.css"),
+  v("./js/morphemes.js"),
+  v("./js/splitter.js"),
+  v("./js/weights.js"),
+  v("./js/learn.js"),
+  v("./js/store.js"),
+  v("./js/lexicon.js"),
+  v("./js/smart.js"),
+  v("./js/ssat.js"),
+  v("./js/memes.js"),
+  v("./js/analogy.js"),
+  v("./js/game.js"),
+  v("./js/test.js"),
+  v("./js/app.js"),
+  v("./js/data/core.js"),
+  v("./js/data/ssat.js"),
+  v("./js/data/lexicon.js"),
+  v("./js/data/analogies.js"),
+  "./js/data/dictionary.json",
+  "./licenses/WORDNET.txt",
   "./memes/acrobat.jpg",
   "./memes/ava.jpg",
   "./memes/babbe.jpg",
@@ -54,7 +68,7 @@ const ASSETS = [
 self.addEventListener("install", event => {
   event.waitUntil(
     caches.open(CACHE)
-      .then(cache => cache.addAll(ASSETS))
+      .then(cache => cache.addAll(ASSETS.map(url => new Request(url, { cache: "reload" }))))
       .then(() => self.skipWaiting())
   );
 });
@@ -104,9 +118,8 @@ self.addEventListener("activate", event => {
  * to the cache, which keeps the app fully usable offline while making an
  * update land on the next open rather than the one after that.
  *
- * The cache is swapped atomically — the new one is filled during install and
- * the old deleted on activate — so a freshly fetched page never pairs with
- * scripts from a previous build. */
+ * The new cache is filled during install and the old one deleted on activate;
+ * see VERSION above for what keeps a page and its scripts from the same build. */
 self.addEventListener("fetch", event => {
   const request = event.request;
   if (request.method !== "GET") return;

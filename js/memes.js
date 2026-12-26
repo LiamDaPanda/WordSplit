@@ -433,10 +433,17 @@
     return fits[Math.floor(Math.random() * fits.length)];
   }
 
+  function licenseUrl(name) {
+    const m = name.match(/^CC (BY(?:-SA)?) (\d\.\d)/);
+    if (m) return "https://creativecommons.org/licenses/" + m[1].toLowerCase() + "/" + m[2] + "/";
+    return name === "CC0" ? "https://creativecommons.org/publicdomain/zero/1.0/"
+      : "https://creativecommons.org/publicdomain/mark/1.0/";
+  }
+
   function credits() {
     return BUILTIN.map(b => ({
       title: b.title, artist: b.artist, year: b.year,
-      license: b.license, source: b.source
+      file: b.file, license: b.license, licenseUrl: licenseUrl(b.license), source: b.source
     }));
   }
 

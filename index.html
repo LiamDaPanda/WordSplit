@@ -13,7 +13,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
-<link rel="stylesheet" href="css/styles.css">
+<link rel="stylesheet" href="css/styles.css?v=16">
 </head>
 <body>
 
@@ -83,6 +83,14 @@
   <symbol id="i-heart" viewBox="0 0 24 24">
     <path d="M12 20.4S3.4 15.3 3.4 9.3a4.7 4.7 0 0 1 8.6-2.6 4.7 4.7 0 0 1 8.6 2.6c0 6-8.6 11.1-8.6 11.1Z" />
   </symbol>
+
+  <symbol id="i-sun" viewBox="0 0 24 24">
+    <path d="M4 18.5h16M7 15a5 5 0 0 1 10 0M12 4.5v2.6M4.9 8.2l1.9 1.7M19.1 8.2l-1.9 1.7" />
+  </symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24">
+    <circle cx="12" cy="13" r="8" /><path d="M12 8.6V13l3 2M9.6 2.6h4.8" />
+  </symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="m14.5 5.5-6.5 6.5 6.5 6.5" /></symbol>
 
   <!-- status and action glyphs, replacing the emoji these used to be -->
   <symbol id="i-shuffle" viewBox="0 0 24 24">
@@ -175,47 +183,45 @@
   <main id="view" class="view"></main>
 
   <nav class="tabbar" id="tabbar">
-    <button class="tab" data-view="split" aria-label="Split">
-      <svg class="tabIcon" aria-hidden="true"><use href="#i-split"/></svg>
-      <span class="tabLabel">Split</span>
+    <button class="tab" data-view="today">
+      <svg class="tabIcon" aria-hidden="true"><use href="#i-sun"/></svg>
+      <span class="tabLabel">Today</span>
     </button>
-    <button class="tab" data-view="analogy" aria-label="Analogies">
-      <svg class="tabIcon" aria-hidden="true"><use href="#i-pairs"/></svg>
-      <span class="tabLabel">Pairs</span>
-    </button>
-    <button class="tab" data-view="study" aria-label="Study">
+    <button class="tab" data-view="study">
       <svg class="tabIcon" aria-hidden="true"><use href="#i-study"/></svg>
-      <span class="tabLabel">Study</span>
+      <span class="tabLabel">Practice</span>
     </button>
-    <button class="tab" data-view="play" aria-label="Play">
+    <button class="tab" data-view="play">
       <svg class="tabIcon" aria-hidden="true"><use href="#i-play"/></svg>
       <span class="tabLabel">Play</span>
     </button>
-    <button class="tab" data-view="browse" aria-label="Words">
-      <svg class="tabIcon" aria-hidden="true"><use href="#i-words"/></svg>
-      <span class="tabLabel">Words</span>
+    <button class="tab" data-view="explore">
+      <svg class="tabIcon" aria-hidden="true"><use href="#i-search"/></svg>
+      <span class="tabLabel">Explore</span>
     </button>
-    <button class="tab" data-view="roots" aria-label="Roots">
-      <svg class="tabIcon" aria-hidden="true"><use href="#i-roots"/></svg>
-      <span class="tabLabel">Roots</span>
-    </button>
-    <button class="tab" data-view="settings" aria-label="Settings">
+    <button class="tab" data-view="settings">
       <svg class="tabIcon" aria-hidden="true"><use href="#i-settings"/></svg>
       <span class="tabLabel">Settings</span>
     </button>
   </nav>
 </div>
 
-<script src="js/morphemes.js"></script>
-<script src="js/splitter.js"></script>
-<script src="js/weights.js"></script>
-<script src="js/data/core.js"></script>
-<script src="js/data/ssat.js"></script>
-<script src="js/learn.js"></script>
-<script src="js/store.js"></script>
-<script src="js/memes.js"></script>
-<script src="js/analogy.js"></script>
-<script src="js/game.js"></script>
-<script src="js/app.js"></script>
+<script src="js/morphemes.js?v=16"></script>
+<script src="js/data/core.js?v=16"></script>
+<script src="js/data/ssat.js?v=16"></script>
+<script src="js/data/lexicon.js?v=16"></script>
+<script src="js/data/analogies.js?v=16"></script>
+<script src="js/lexicon.js?v=16"></script>
+<script src="js/splitter.js?v=16"></script>
+<script src="js/weights.js?v=16"></script>
+<script src="js/learn.js?v=16"></script>
+<script src="js/store.js?v=16"></script>
+<script src="js/smart.js?v=16"></script>
+<script src="js/ssat.js?v=16"></script>
+<script src="js/memes.js?v=16"></script>
+<script src="js/analogy.js?v=16"></script>
+<script src="js/game.js?v=16"></script>
+<script src="js/test.js?v=16"></script>
+<script src="js/app.js?v=16"></script>
 </body>
 </html>
