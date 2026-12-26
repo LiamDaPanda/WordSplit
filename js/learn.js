@@ -14,12 +14,9 @@
  * the Split view. Nothing here calls out to a network or an external model —
  * it is a linear model over a few hundred sparse features, trained in-process.
  *
- * Measured, not assumed (tools/evaluate.js). Trained on half the verified
- * examples and tested on the half it had never seen, exact-match accuracy went
- * 72.2% -> 75.6%, so corrections really do carry to unseen words. An
- * unsupervised self-training variant was also tried and is deliberately absent
- * — it scored 71% against a 74% baseline, because a model that trains on its
- * own guesses mostly learns to repeat them.
+ * The shipped weights are fitted offline by tools/train.js; tools/evaluate.js
+ * measures them on words they were not trained on. What runs here is only the
+ * online part: a small perceptron step whenever someone corrects a split.
  */
 (function () {
   const Splitter = window.WordSplitter;
@@ -34,7 +31,6 @@
   const MAX_WEIGHT = 12;
   const PERCEPTRON_LR = 2.5;
   const CANDIDATE_CAP = 10;
-  const TRAIN_EPOCHS = 3;
   const MARGIN = 8; /* score gap below which a win counts as too close */
 
   /* Shipped model, then whatever this device has learned on top of it. Kept
@@ -44,11 +40,15 @@
   let weights = Object.create(null);
   let log = { corrections: 0, confirmations: 0, trainedAt: null };
   let enabled = true;
+  /* word -> the reading someone picked for it. The weights generalise from a
+   * correction, but only nudge; this makes sure the word itself changes. */
+  const PICKS_KEY = "wordsplit.picks.v1";
+  let picks = Object.create(null);
 
   function recompute() {
     weights = Object.create(null);
     for (const k in base) weights[k] = base[k];
-    for (const k in deltas) weights[k] = clamp((weights[k] || 0) + deltas[k]);
+    for (const k in deltas) weights[k] = clamp((weights[k] || 0) + deltas[k], k);
   }
 
   function load() {
@@ -57,6 +57,8 @@
       if (raw) deltas = Object.assign(Object.create(null), JSON.parse(raw));
       const rawLog = localStorage.getItem(LOG_KEY);
       if (rawLog) log = Object.assign(log, JSON.parse(rawLog));
+      const rawPicks = localStorage.getItem(PICKS_KEY);
+      if (rawPicks) picks = Object.assign(Object.create(null), JSON.parse(rawPicks));
     } catch (err) {
       deltas = Object.create(null);
     }
@@ -67,14 +69,20 @@
     try {
       localStorage.setItem(WEIGHTS_KEY, JSON.stringify(deltas));
       localStorage.setItem(LOG_KEY, JSON.stringify(log));
+      localStorage.setItem(PICKS_KEY, JSON.stringify(picks));
       return true;
     } catch (err) {
       return false;
     }
   }
 
-  function clamp(v) {
-    return Math.max(-MAX_WEIGHT, Math.min(MAX_WEIGHT, v));
+  /* A weight on one word part is a nudge. A weight on a kind of evidence ("this
+   * leftover appears nowhere else") applies to every word, is learned from all
+   * of them, and has to be able to outvote the spelling. */
+  const MAX_EVIDENCE = 70;
+  function clamp(v, key) {
+    const cap = /^[A-Z]+:/.test(key) ? MAX_WEIGHT : MAX_EVIDENCE;
+    return Math.max(-cap, Math.min(cap, v));
   }
 
   /* The hook the splitter calls for every candidate it scores. */
@@ -95,66 +103,6 @@
       (key[0] === "R" || key[0] === "P" || key[0] === "S");
   }
 
-  /* ---------- batch training (used to build the shipped weights) ---------- */
-
-  /* examples: [{ word, signature }] — the reading each word should get.
-   * Runs the same perceptron used online, just over many examples at once. */
-  /* Averaged perceptron.
-   *
-   * The plain version ends wherever the last handful of examples pushed it,
-   * which is why a third epoch was scoring *worse* than a second: late
-   * corrections were undoing settled ones. Averaging every intermediate
-   * weight vector keeps what all the epochs agreed on and lets the
-   * disagreements cancel, which is the standard fix and a measurable one. */
-  function trainFromExamples(examples, epochs) {
-    const rounds = epochs || TRAIN_EPOCHS;
-    let taught = 0;
-    const totals = Object.create(null);
-    let snapshots = 0;
-    const snapshot = () => {
-      snapshots += 1;
-      for (const k in deltas) totals[k] = (totals[k] || 0) + deltas[k];
-    };
-    for (let epoch = 0; epoch < rounds; epoch++) {
-      taught = 0;
-      examples.forEach(ex => {
-        snapshot();
-        const cands = Splitter.candidates(ex.word, CANDIDATE_CAP);
-        if (cands.length < 2) return;
-        const chosen = cands.find(c => c.signature === ex.signature);
-        if (!chosen) return; /* the target reading is not reachable at all */
-        const predicted = cands[0];
-        taught += 1;
-        if (chosen.signature === predicted.signature) {
-          /* Right already — but a reading that only just won is a coin flip on
-           * the next similar word, so widen a thin margin. */
-          const runnerUp = cands[1];
-          if (runnerUp && chosen.score - runnerUp.score < MARGIN) {
-            update(chosen.features, PERCEPTRON_LR * 0.4);
-            update(runnerUp.features, -PERCEPTRON_LR * 0.4);
-          }
-          return;
-        }
-        update(chosen.features, PERCEPTRON_LR);
-        update(predicted.features, -PERCEPTRON_LR);
-      });
-    }
-    /* Replace the final weights with the average over the whole run. */
-    if (snapshots) {
-      deltas = Object.create(null);
-      for (const k in totals) {
-        const avg = totals[k] / snapshots;
-        if (Math.abs(avg) > 0.001) deltas[k] = avg;
-      }
-      weights = Object.create(null);
-      for (const k in base) weights[k] = clamp(base[k]);
-      for (const k in deltas) weights[k] = clamp((base[k] || 0) + deltas[k]);
-    }
-
-    log.trainedAt = Date.now();
-    return { examples: taught, epochs: rounds, features: Object.keys(weights).length };
-  }
-
   /* ---------- online learning from corrections ---------- */
 
   /* Structured perceptron: reward the reading the person chose, penalize the
@@ -165,6 +113,7 @@
     const chosen = cands.find(c => c.signature === chosenSignature);
     const predicted = cands[0];
     if (!chosen) return false;
+    picks[word] = chosenSignature;
 
     if (chosen.signature === predicted.signature) {
       log.confirmations += 1;
@@ -190,7 +139,7 @@
   function update(features, delta) {
     for (const key in features) {
       deltas[key] = (deltas[key] || 0) + delta * features[key];
-      weights[key] = clamp((base[key] || 0) + deltas[key]);
+      weights[key] = clamp((base[key] || 0) + deltas[key], key);
     }
   }
 
@@ -235,33 +184,23 @@
   /* Forget what this device learned, keeping the model it shipped with. */
   function reset() {
     deltas = Object.create(null);
+    picks = Object.create(null);
     log = { corrections: 0, confirmations: 0, trainedAt: null };
     recompute();
     persist();
   }
 
-  /* Test hooks: exercise the model without touching storage. */
-  function _clearAll() {
-    deltas = Object.create(null);
-    for (const k in base) delete base[k];
-    recompute();
-  }
-  function _exportWeights() {
-    return Object.assign({}, weights);
-  }
 
   load();
   Splitter.setScorer(scoreAdjust);
+  Splitter.setPicks(word => (enabled ? picks[word] : null));
 
   window.WordLearner = {
     scoreAdjust,
-    trainFromExamples,
     learnFromChoice,
     stats,
     topWeights,
     setEnabled,
     reset,
-    _clearAll,
-    _exportWeights
   };
 })();

@@ -36,6 +36,15 @@
     water: "=",
     winter: "=",
     summer: "=",
+    sister: "=",
+    butter: "=",
+    silver: "=",
+    better: "=",
+    tender: "=",
+    petty: "=",
+    pretty: "=",
+    bully: "=",
+    hunger: "=",
     banana: "=",
     manner: "=",
     corner: "=",
@@ -833,7 +842,7 @@
      * or belong to an unlisted combining form) */
     for (const form of SORTED.root) {
       if (form.length < 4) continue;
-      if (stem.endsWith(form) && stem.length - form.length <= 2) {
+      if (stem.endsWith(form) && stem.length - form.length === 1) {
         const entry = lookup("root", form);
         consider({
           form,
@@ -860,18 +869,135 @@
     return best && best.score >= 60 ? best : null;
   }
 
+  /* ---------- evidence ----------
+   *
+   * Spelling alone will happily read "father" as fath + er. Two things tell a
+   * real part from a coincidence, and both can be looked up:
+   *
+   *   company   the same leftover turns up with other affixes. "ject" follows
+   *             re-, in-, pro-; "fath" is only ever in "father".
+   *   meaning   the part's meaning shows up in the word's own definition.
+   *             "incredulous" is about believing; "star" is not about standing.
+   */
+  let heads = null; /* leftover -> suffixes seen after it */
+  let tails = null; /* leftover -> prefixes seen before it */
+  let meaningOf = null;
+
+  function registerMeanings(fn) {
+    meaningOf = fn;
+    meaningCache.clear();
+  }
+
+  /* The strongest company of all: a relative recorded in the dictionary, with a
+   * different ending on the same stem. Inflections do not count — "dwindling"
+   * says nothing about whether "dwindle" comes apart. Returns null when the
+   * word has no dictionary entry to consult. */
+  let familyOf = null;
+  function registerFamily(fn) {
+    familyOf = fn;
+  }
+  function related(word, left) {
+    const family = familyOf ? familyOf(word) : null;
+    if (!family) return null;
+    const bare = left.length > 4 ? left.replace(/[aeiy]$/, "") : left;
+    return family.some(x => x.startsWith(bare) && !/(ing|ed|er|or|s)$/.test(x) && x !== word &&
+      !x.startsWith(word));
+  }
+
+  function buildCompany() {
+    heads = new Map();
+    tails = new Map();
+    const note = (map, key, affix) => {
+      let set = map.get(key);
+      if (!set) map.set(key, (set = new Set()));
+      set.add(affix);
+    };
+    KNOWN_WORDS.forEach(w => {
+      for (let n = 1; n <= 7 && w.length - n >= 3; n++) {
+        const end = w.slice(-n);
+        if (FORM_MAP.suffix.has(end)) note(heads, w.slice(0, -n), end);
+        const start = w.slice(0, n);
+        if (FORM_MAP.prefix.has(start)) note(tails, w.slice(n), start);
+      }
+    });
+  }
+
+  function company(map, key, affix) {
+    const set = map.get(key);
+    return set ? set.size - (set.has(affix) ? 1 : 0) : 0;
+  }
+
+  const DULL = new Set(("the and for with that this one who thing things very not make made being been " +
+    "act state quality result relating full tending able something someone from into").split(" "));
+  function stems(text) {
+    const out = new Set();
+    (String(text).toLowerCase().match(/[a-z]+/g) || []).forEach(w => {
+      if (w.length < 3 || DULL.has(w)) return;
+      out.add(w.replace(/(ies|ied)$/, "y").replace(/(ing|ness|ment|edly|ed|er|ly|es|s|e)$/, "").slice(0, 6));
+    });
+    return out;
+  }
+  const meaningCache = new Map();
+  function meaningStems(word) {
+    if (!meaningCache.has(word)) {
+      const text = meaningOf ? meaningOf(word) : "";
+      meaningCache.set(word, text ? stems(text) : null);
+    }
+    return meaningCache.get(word);
+  }
+  function agrees(word, entry) {
+    const have = meaningStems(word);
+    if (!have) return null;
+    if (!entry.stems) entry.stems = stems(entry.meaning);
+    for (const s of entry.stems) if (have.has(s)) return true;
+    return false;
+  }
+
+  /* Two roots side by side, with or without a joining vowel: magn + anim,
+   * omni + potent, bio + graph. The search used to allow only one, so none of
+   * these could ever be found however well it was trained. */
+  function matchCompound(stem) {
+    if (stem.length < 6) return null;
+    let best = null;
+    for (let cut = 3; cut <= stem.length - 3; cut++) {
+      const first = lookup("root", stem.slice(0, cut));
+      if (!first) continue;
+      const rest = stem.slice(cut);
+      [["", rest], [rest[0], rest.slice(1)]].forEach(([link, tail]) => {
+        if (link && "aeiou".indexOf(link) === -1) return;
+        if (tail.length < 3) return;
+        for (const silent of ["", "e", "ue"]) {
+          if (!tail.endsWith(silent)) continue;
+          const core = silent ? tail.slice(0, -silent.length) : tail;
+          if (core.length < 3 || core === "bil") continue; /* -bility is an ending */
+          const second = lookup("root", core);
+          if (!second || second === first) continue;
+          const score = 74 - link.length * 4 - silent.length * 6 + Math.min(cut, core.length) * 4;
+          if (!best || score > best.score) {
+            best = {
+              form: core, entry: second, score, extra: silent,
+              also: { form: stem.slice(0, cut) + link, bare: stem.slice(0, cut), entry: first }
+            };
+          }
+        }
+      });
+    }
+    return best;
+  }
+
   function scoreCandidate(word, pre, suf, rootMatch) {
     if (!rootMatch) return -1;
     /* A longer root match explains more of the word on its own, so it beats a
      * short root propped up by a greedy suffix ("con+volut" over "con+vol+ute"). */
-    let score = rootMatch.score + rootMatch.form.length * 4;
+    const first = rootMatch.also ? rootMatch.also.form.length : 0;
+    let score = rootMatch.score + (rootMatch.form.length + first) * 4;
     score += pre.parts.length * 10;
     score += suf.parts.length * 8;
     /* letters the reading cannot account for */
     const leftover = (rootMatch.extra || "").length + (rootMatch.lead || "").length;
     score -= leftover * 12;
     /* prefer readings that use most of the word */
-    const covered = pre.consumed + suf.consumed + rootMatch.form.length;
+    const covered = pre.consumed + suf.consumed + rootMatch.form.length + first;
     score -= Math.max(0, word.length - covered) * 4;
     /* a bare one-letter prefix on its own is usually a coincidence */
     if (pre.parts.length && pre.parts[0].form.length === 1 && !suf.parts.length) score -= 12;
@@ -948,27 +1074,43 @@
   /* Every plausible prefix/root/suffix reading of a spelling, each carrying
    * the heuristic score and the feature vector the learner scores against. */
   function segmentations(stemWord) {
+    if (!heads) buildCompany();
     const out = [];
+    const push = (pre, suf, stem, rootMatch) => {
+      const base = scoreCandidate(stemWord, pre, suf, rootMatch);
+      if (base <= 0) return;
+      const cand = { word: stemWord, pre, suf, rootMatch, stem, baseScore: base, score: base };
+      cand.features = featuresOf(cand);
+      out.push(cand);
+    };
     matchPrefixes(stemWord, 2).forEach(pre => {
       matchSuffixes(pre.rest, 3).forEach(suf => {
         const stem = suf.rest;
         if (stem.length < 2) return;
-        const rootMatch = matchRoot(stem);
-        const base = scoreCandidate(stemWord, pre, suf, rootMatch);
-        if (base <= 0) return;
-        const cand = { pre, suf, rootMatch, stem, baseScore: base, score: base };
-        cand.features = featuresOf(cand);
-        out.push(cand);
+        push(pre, suf, stem, matchRoot(stem));
+        const pair = matchCompound(stem);
+        if (pair) push(pre, suf, stem, pair);
       });
     });
+    /* "This word does not come apart" is an answer too, and it competes with
+     * the others on the same terms. */
+    const whole = { word: stemWord, whole: true, stem: stemWord, baseScore: WHOLE_SCORE, score: WHOLE_SCORE };
+    whole.features = featuresOf(whole);
+    out.push(whole);
     return out;
   }
+  const WHOLE_SCORE = 130;
 
   /* Sparse feature vector describing a candidate reading. The learner keeps a
    * weight per feature; nothing here depends on any external model. */
   function featuresOf(cand) {
     const f = Object.create(null);
     const add = (k, v) => { f[k] = (f[k] || 0) + v; };
+    if (cand.whole) {
+      add("whole", 1);
+      add("whole:" + Math.min(cand.word.length, 10), 1);
+      return f;
+    }
     cand.pre.parts.forEach(p => { if (p.entry) add("P:" + p.entry.id, 1); });
     cand.suf.parts.forEach(p => { if (p.entry) add("S:" + p.entry.id, 1); });
     if (cand.rootMatch && cand.rootMatch.entry) add("R:" + cand.rootMatch.entry.id, 1);
@@ -980,6 +1122,33 @@
     add("left:" + Math.min(leftover, 3), 1);
     if (cand.rootMatch && cand.rootMatch.score >= 100) add("exact", 1);
     if (cand.rootMatch) add("rlen:" + Math.min(cand.rootMatch.form.length, 7), 1);
+    if (cand.rootMatch.also) {
+      add("R:" + cand.rootMatch.also.entry.id, 1);
+      add("pair", 1);
+    }
+
+    /* evidence, as described above */
+    const pre = cand.pre.parts;
+    const suf = cand.suf.parts;
+    if (suf.length) {
+      const last = suf[suf.length - 1].form;
+      const left = cand.word.slice(0, -last.length);
+      add("sufco:" + Math.min(company(heads, left, last), 3), 1);
+      if (isRealBase(left)) add("sufbase", 1);
+      const kin = related(cand.word, left);
+      if (kin !== null) add(kin ? "kin" : "nokin", 1);
+    }
+    if (pre.length) {
+      const right = cand.word.slice(pre[0].form.length);
+      add("preco:" + Math.min(company(tails, right, pre[0].form), 3), 1);
+      if (KNOWN_WORDS.has(right)) add("prebase", 1);
+      if (pre.some(p => p.form.length === 1)) add("pre1", 1);
+    }
+    const said = agrees(cand.word, cand.rootMatch.entry);
+    if (said !== null) add(said ? "means" : "silent", 1);
+    /* "am" is love in "amity" and nothing at all in "adamant" */
+    if (cand.rootMatch.form.length <= 2) add(said === false ? "tinysilent" : "tiny", 1);
+    if (!pre.length && !suf.length) add("rootonly", 1);
 
     /* Conjunctions. A weight per morpheme cannot tell "lus" the light root
      * from "lus" the play root, because in isolation they look identical —
@@ -1000,6 +1169,10 @@
   /* The learner installs itself here; with no learner this stays a no-op and
    * the splitter behaves exactly as the pure heuristic did. */
   let adaptiveScorer = null;
+  let pickedReading = null;
+  function setPicks(fn) {
+    pickedReading = typeof fn === "function" ? fn : null;
+  }
   function setScorer(fn) {
     adaptiveScorer = typeof fn === "function" ? fn : null;
   }
@@ -1073,14 +1246,65 @@
   const KNOWN_WORDS = new Set();
   function registerWords(words) {
     words.forEach(w => KNOWN_WORDS.add(String(w).toLowerCase()));
+    heads = tails = null;
   }
   function isRealBase(base) {
     if (KNOWN_WORDS.has(base)) return true;
-    return KNOWN_WORDS.has(base + "e") || KNOWN_WORDS.has(base + "y");
+    return KNOWN_WORDS.has(base + "e") || KNOWN_WORDS.has(base + "y") ||
+      (base.endsWith("i") && KNOWN_WORDS.has(base.slice(0, -1) + "y"));
+  }
+
+  /* Old English endings and prefixes attach to whole words, so when what is
+   * left is a word, that is the split: supple + ness, never sup + plen + ess.
+   * The word underneath can then come apart in its own right. */
+  const WHOLE_WORD_SUFFIX = ["ness", "less", "ful", "ship", "hood", "some", "ish", "ly"];
+  const WHOLE_WORD_PREFIX = ["under", "over", "fore", "mis", "non", "un"];
+  function layered(word) {
+    const known = w => w.length >= 4 && KNOWN_WORDS.has(w);
+    const piece = (kind, form) => {
+      const entry = lookup(kind, form);
+      return entry && { kind, text: form, entry, meaning: entry.meaning, alternates: lookupAll(kind, form) };
+    };
+    const inner = (text, base) => {
+      const r = split(base);
+      const spells = r.parts.map(p => p.text).join("");
+      if (r.parts.length > 1 && !r.inflection && (spells === text || spells === base)) {
+        const parts = r.parts.map(p => Object.assign({}, p));
+        const last = parts[parts.length - 1];
+        if (base !== text) {
+          if (base.length !== text.length) return null;
+          last.text = last.text.slice(0, -1) + text[text.length - 1];
+        }
+        return parts;
+      }
+      return null;
+    };
+    for (const end of WHOLE_WORD_SUFFIX) {
+      if (!word.endsWith(end)) continue;
+      const text = word.slice(0, -end.length);
+      const base = known(text) ? text : text.endsWith("i") && known(text.slice(0, -1) + "y") ? text.slice(0, -1) + "y" : null;
+      const tail = base && piece("suffix", end);
+      if (!tail) continue;
+      return (inner(text, base) || [{ kind: "base", text, word: base, entry: null, meaning: "" }]).concat([tail]);
+    }
+    for (const start of WHOLE_WORD_PREFIX) {
+      if (!word.startsWith(start)) continue;
+      const base = word.slice(start.length);
+      const head = known(base) && piece("prefix", start);
+      if (!head) continue;
+      return [head].concat(inner(base, base) || [{ kind: "base", text: base, entry: null, meaning: "" }]);
+    }
+    return null;
+  }
+
+  function isDoubled(base) {
+    const last = base[base.length - 1];
+    return base.length > 3 && last === base[base.length - 2] && KNOWN_WORDS.has(base.slice(0, -1));
   }
 
   function affixOnly(word) {
     if (word.length < 6) return null;
+    if (!heads) buildCompany();
     let bestPre = null;
     SORTED.prefix.forEach(form => {
       if (form.length < 2) return;
@@ -1088,7 +1312,8 @@
       if (word.length - form.length < 4) return;
       /* an unfamiliar base only earns a split from productive English
        * morphology; anything fancier needs the base to be a real word */
-      if (!NATIVE_PREFIXES.has(form) && !isRealBase(word.slice(form.length))) return;
+      if (!KNOWN_WORDS.has(word.slice(form.length)) &&
+        !(NATIVE_PREFIXES.has(form) && form.length > 2 && affixOnly(word.slice(form.length)))) return;
       if (!bestPre || form.length > bestPre.length) bestPre = form;
     });
     let bestSuf = null;
@@ -1096,9 +1321,15 @@
     SORTED.suffix.forEach(form => {
       if (form.length < 2) return;
       if (!afterPre.endsWith(form)) return;
-      if (afterPre.length - form.length < 4) return;
-      /* A bound stem ("toler-ant", "calamit-ous") still teaches the suffix,
-       * so suffixes are allowed on any base of a reasonable length. */
+      if (afterPre.length - form.length < 3) return;
+      /* A bound stem ("toler-ant", "calamit-ous") still teaches the suffix, but
+       * only if it is really a stem: it has to stand alone, or turn up with a
+       * different ending. That is what "dwind" in "dwindle" never does. */
+      const left = afterPre.slice(0, -form.length);
+      const kin = related(word, left);
+      const stands = isRealBase(left) || isDoubled(left);
+      if (kin === null ? !(stands || company(heads, left, form) > 1) :
+        !(kin || (form.length >= 5 && left.length >= 4))) return;
       if (!bestSuf || form.length > bestSuf.length) bestSuf = form;
     });
     if (!bestPre && !bestSuf) return null;
@@ -1134,6 +1365,7 @@
   /* Turn a scored candidate into the display parts the app renders. */
   function partsOf(cand) {
     const parts = [];
+    if (cand.whole) return [{ kind: "base", text: cand.word, entry: null, meaning: "" }];
     cand.pre.parts.forEach(p =>
       parts.push({
         kind: "prefix",
@@ -1145,6 +1377,16 @@
     );
     if (cand.rootMatch.lead) {
       parts.push({ kind: "link", text: cand.rootMatch.lead, entry: null, meaning: "connecting letters" });
+    }
+    if (cand.rootMatch.also) {
+      const first = cand.rootMatch.also;
+      parts.push({
+        kind: "root",
+        text: first.form,
+        entry: first.entry,
+        meaning: first.entry.meaning,
+        alternates: lookupAll("root", first.bare)
+      });
     }
     parts.push({
       kind: "root",
@@ -1214,6 +1456,16 @@
       return fromOverride(word, OVERRIDES[word]);
     }
 
+    /* A reading someone picked for this word outranks anything we work out. */
+    const chosen = !options.ignoreOverrides && pickedReading && pickedReading(word);
+    if (chosen) {
+      const match = candidates(word, 0).find(c => c.signature === chosen);
+      if (match) return { word, parts: match.parts, signature: chosen, confidence: "high", picked: true, inflection: match.inflection };
+    }
+
+    const stacked = layered(word);
+    if (stacked) return { word, parts: stacked, signature: signature(stacked), confidence: "high", inflection: null };
+
     let stemWord = word;
     let inflection = null;
     let best = bestSegmentation(word);
@@ -1239,7 +1491,8 @@
       /* Trading the whole word for a shortened stem has to buy something:
        * a bare root on a truncated stem ("species" -> "speci") explains less
        * than leaving the word alone. */
-      if (alt && alt.pre.parts.length + alt.suf.parts.length === 0) continue;
+      if (!alt || alt.whole) continue;
+      if (alt.pre.parts.length + alt.suf.parts.length === 0) continue;
       if (alt && (!best || alt.score > best.score)) {
         best = alt;
         stemWord = cand.base;
@@ -1247,7 +1500,7 @@
       }
     }
 
-    if (!best) {
+    if (!best || best.whole) {
       const fallback = affixOnly(word);
       if (fallback) return fallback;
       return {
@@ -1286,11 +1539,16 @@
 
   window.WordSplitter = {
     split,
+    fromOverride,
     candidates,
     signature,
     literalReading,
     registerWords,
+    registerMeanings,
+    registerFamily,
+    isRealBase,
     setScorer,
+    setPicks,
     OVERRIDES
   };
 })();

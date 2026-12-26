@@ -1,9 +1,7 @@
 /* WordSplit — the peanut gallery.
  *
- * A caption and a reaction face for every answer, so the feedback line has
- * something to say beyond "Correct". Everything here is text plus one of the
- * inline SVG faces from index.html — no images, no network, so the app stays
- * fully offline and the download does not grow.
+ * A reaction to every answer: a photo with a caption, or a drawn face and a
+ * line of text when photos are turned off.
  *
  * Two rules the lines are written to:
  *  - a miss is never an insult. It teases the moment, not the person, and
@@ -132,189 +130,272 @@
     return atMost(GAME_OVER, pct) || GAME_OVER[GAME_OVER.length - 1];
   }
 
-  /* ---------- your meme library ----------
+  /* ---------- the pictures ----------
    *
-   * The captions above ship with the app. Actual meme images do not, and
-   * deliberately: the well-known ones are photographs and video frames owned
-   * by the people who made them, and bundling them into a repo that is served
-   * publicly would be redistributing someone else's work. Hotlinking is worse
-   * — it breaks the offline promise and spends someone else's bandwidth.
+   * Photographs from Wikimedia Commons, under licences that allow sharing:
+   * public domain, CC0, CC BY, CC BY-SA. Those last two ask for credit, so every
+   * entry carries its author, licence and source, and Settings lists them all.
+   * tools/fetch-memes.py downloads the set and refuses any other licence.
    *
-   * So the app ships the frame and you fill it. Add whatever memes you like
-   * from the camera roll or a URL; they are stored as blobs in IndexedDB on
-   * this device, which means they work with no connection and never leave it.
-   */
-  /* Reaction images that ship with the app.
-   *
-   * Two kinds, deliberately. Paintings old enough to be out of copyright, and
-   * freely licensed modern photographs — mostly animals, because that is where
-   * reaction images actually live and because an all-paintings set reads as a
-   * museum gift shop rather than as memes.
-   *
-   * Every licence permits redistribution: public domain, CC0, CC BY, CC BY-SA.
-   * The two CC families require attribution, which is why each entry carries
-   * its artist, licence and source, and why the app shows a credits list.
-   * tools/fetch-memes.py re-fetches the set and refuses anything else.
-   *
-   * Still not a folder of Drake and Distracted Boyfriend: those are photographs
-   * and video frames someone owns, several of them actively enforced, and
-   * copying them into a public repository would be redistributing someone
-   * else's work. */
+   * plain: the caption is already in the picture, so show all of it and add
+   * nothing. top: put the caption where it does not cover the joke. People can add their own as well; those stay on the device. */
   const BUILTIN = [
-    { file: "memes/ducreux.jpg", mood: "right",
-      caption: "and you said you didn't study",
-      title: "Portrait de l'artiste sous les traits d'un moqueur",
-      artist: "Joseph Ducreux", year: "c. 1793",
+    { file: "memes/selfie.jpg", mood: "right", top: true,
+      caption: "me when i know the root",
+      title: "Monkey selfie",
+      artist: "The macaque itself",
       license: "Public domain",
-      source: "https://commons.wikimedia.org/wiki/File:Joseph_Ducreux_-_Self-portrait_of_the_artist_as_a_mocker.jpg" },
-    { file: "memes/babbe.jpg", mood: "right",
-      caption: "the test cannot hurt you",
-      title: "Malle Babbe",
-      artist: "Frans Hals", year: "c. 1633",
+      source: "https://commons.wikimedia.org/wiki/File:Macaca_cropped_2.jpg" },
+    { file: "memes/shiba.jpg", mood: "right",
+      caption: "much vocab. very smart. wow.",
+      title: "Shiba Inu",
+      artist: "Wantiin",
+      license: "CC BY-SA 4.0",
+      source: "https://commons.wikimedia.org/wiki/File:0O9A7873_%E6%8B%B7%E8%B4%9D.jpg" },
+    { file: "memes/shibayell.jpg", mood: "right",
+      caption: "LET'S GOOO",
+      title: "Barking Shiba Inus",
+      artist: "whity",
+      license: "CC BY 2.0",
+      source: "https://commons.wikimedia.org/wiki/File:2020-09-22_barking_Shiba_Inus.jpg" },
+    { file: "memes/otter.jpg", mood: "right",
+      caption: "too easy",
+      title: "Sea otter, tongue out",
+      artist: "Pacific Southwest Region USFWS",
       license: "Public domain",
-      source: "https://commons.wikimedia.org/wiki/File:Malle_Babbe_(Frans_Hals)-WUS03734.jpg" },
-    { file: "memes/zeuxis.jpg", mood: "right",
-      caption: "i knew it the whole time",
-      title: "Self-Portrait as Zeuxis Laughing",
-      artist: "Rembrandt", year: "c. 1662",
+      source: "https://commons.wikimedia.org/wiki/File:Celebrate_Sea_Otter_Awareness_Week!_(15259513562).jpg" },
+    { file: "memes/otterhold.jpg", mood: "right",
+      caption: "holding on to this one forever",
+      title: "Sea otter and pup",
+      artist: "NPS photo",
       license: "Public domain",
-      source: "https://commons.wikimedia.org/wiki/File:Rembrandt_Self-portrait_as_the_Laughing_Zeuxis_while_Painting_an_Old_Woman.jpg" },
+      source: "https://commons.wikimedia.org/wiki/File:A_sea_otter_floats_peacefully_on_its_back._(8eb19671-1dd8-b71b-0b26-b95026b7f95d).jpg" },
+    { file: "memes/fennec.jpg", mood: "right",
+      caption: "could do this asleep",
+      title: "Fennec fox",
+      artist: "Wildfeuer",
+      license: "CC BY-SA 3.0",
+      source: "https://commons.wikimedia.org/wiki/File:2009-03-07Vulpes_zerda016.jpg" },
+    { file: "memes/moodeng.jpg", mood: "right",
+      caption: "small. round. correct.",
+      title: "Moo Deng",
+      artist: "MGR ภาคกลาง ตะวันออก / MGR Online VDO",
+      license: "CC BY 3.0",
+      source: "https://commons.wikimedia.org/wiki/File:Moo_deng_%E0%B8%AB%E0%B8%A1%E0%B8%B9%E0%B9%80%E0%B8%94%E0%B9%89%E0%B8%87_(2024-09-10)_-_img_01.jpg" },
+    { file: "memes/notbroken.jpg", mood: "right", plain: true,
+      caption: "",
+      title: "If not broken, y iz u fixing?",
+      artist: "Doc Tropics, captioned by Microchip08",
+      license: "CC BY-SA 3.0",
+      source: "https://commons.wikimedia.org/wiki/File:Aalolcat_notbroken.jpg" },
+    { file: "memes/sloth.jpg", mood: "right",
+      caption: "took my time. got it right.",
+      title: "Sloth",
+      artist: "Nortondefeis",
+      license: "CC BY-SA 4.0",
+      source: "https://commons.wikimedia.org/wiki/File:Bicho-pregui%C3%A7a_(Folivora).jpg" },
+    { file: "memes/raccoons.jpg", mood: "right",
+      caption: "we knew that. both of us.",
+      title: "Two raccoons",
+      artist: "Ksenia3949",
+      license: "CC BY-SA 3.0",
+      source: "https://commons.wikimedia.org/wiki/File:3a7494fb935f47e1d80e804671e8605a.jpg" },
+    { file: "memes/prairiedog.jpg", mood: "right",
+      caption: "big word. bigger brain.",
+      title: "Prairie dog",
+      artist: "Paulbat4926",
+      license: "CC BY-SA 4.0",
+      source: "https://commons.wikimedia.org/wiki/File:Black_Tailed_Prairie_Dog_Greycliff_Montana_2007.jpg" },
+    { file: "memes/grumpy.jpg", mood: "wrong",
+      caption: "no.",
+      title: "Grumpy Cat",
+      artist: "Gage Skidmore",
+      license: "CC BY-SA 3.0",
+      source: "https://commons.wikimedia.org/wiki/File:Grumpy_Cat_by_Gage_Skidmore.jpg" },
+    { file: "memes/seriouscat.jpg", mood: "wrong", plain: true,
+      caption: "",
+      title: "Serious Cat",
+      artist: "Paulo Ordoveza",
+      license: "CC BY 2.0",
+      source: "https://commons.wikimedia.org/wiki/File:CatLolCatExample.jpg" },
+    { file: "memes/nowwhat.jpg", mood: "wrong", plain: true,
+      caption: "",
+      title: "Now what..?",
+      artist: "Guyon Morée, captioned by Yuval Y",
+      license: "CC BY 2.0",
+      source: "https://commons.wikimedia.org/wiki/File:Now_what_kitty.jpg" },
+    { file: "memes/manul.jpg", mood: "wrong",
+      caption: "i saw that",
+      title: "Pallas's cat",
+      artist: "Henry Söderlund",
+      license: "CC BY 2.0",
+      source: "https://commons.wikimedia.org/wiki/File:Otocolobus_manul_by_Henry_S%C3%B6derlund.jpg" },
+    { file: "memes/shoebill.jpg", mood: "wrong",
+      caption: "he is judging that answer",
+      title: "Shoebill",
+      artist: "Eric Inafuku",
+      license: "CC BY 2.0",
+      source: "https://commons.wikimedia.org/wiki/File:Balaeniceps_rex_-East_Africa-8.jpg" },
+    { file: "memes/meerkat.jpg", mood: "wrong",
+      caption: "sorry, it means WHAT",
+      title: "Meerkat",
+      artist: "Luiz Pantoja",
+      license: "CC BY 2.0",
+      source: "https://commons.wikimedia.org/wiki/File:-i---i-_(6087261544).jpg" },
+    { file: "memes/closed.jpg", mood: "wrong", top: true,
+      caption: "brain is closed today",
+      title: "Shiba Inu with a closed sign",
+      artist: "lazyshirley",
+      license: "CC BY-SA 2.0",
+      source: "https://commons.wikimedia.org/wiki/File:2008-01-13_a_Shiba_Inu_in_Tainan.jpg" },
+    { file: "memes/raccoonyell.jpg", mood: "wrong",
+      caption: "WHAT DO YOU MEAN NO",
+      title: "Yawning raccoon",
+      artist: "zoofanatic",
+      license: "CC BY 2.0",
+      source: "https://commons.wikimedia.org/wiki/File:-3340-_Yawning_raccoon_(26247775177).jpg" },
+    { file: "memes/moodengfloor.jpg", mood: "wrong",
+      caption: "i live on the floor now",
+      title: "Moo Deng, lying down",
+      artist: "MGR ภาคกลาง ตะวันออก / MGR Online VDO",
+      license: "CC BY 3.0",
+      source: "https://commons.wikimedia.org/wiki/File:Moo_deng_%E0%B8%AB%E0%B8%A1%E0%B8%B9%E0%B9%80%E0%B8%94%E0%B9%89%E0%B8%87_(2024-09-14)_-_img.jpg" },
+    { file: "memes/owl.jpg", mood: "wrong",
+      caption: "read. the. root.",
+      title: "Burrowing owl",
+      artist: "icooke",
+      license: "CC BY-SA 2.0",
+      source: "https://commons.wikimedia.org/wiki/File:-i---i-_(3042813244).jpg" },
+    { file: "memes/hedgehog.jpg", mood: "wrong",
+      caption: "aaaaaaaaaa",
+      title: "Yawning hedgehog",
+      artist: "e29616",
+      license: "CC BY 2.0",
+      source: "https://commons.wikimedia.org/wiki/File:A_Yawn_of_My_Hedgehog_(2).jpg" },
+    { file: "memes/rainraccoon.jpg", mood: "wrong",
+      caption: "we move on",
+      title: "Raccoon in the rain",
+      artist: "Kate Perez",
+      license: "CC BY-SA 4.0",
+      source: "https://commons.wikimedia.org/wiki/File:A_Raccoon_in_the_rain.jpg" },
     { file: "memes/retriever.jpg", mood: "right",
       caption: "good. very good.",
       title: "Golden retriever, tongue out",
-      artist: "David Locke", year: "",
+      artist: "David Locke",
       license: "CC BY 2.0",
       source: "https://commons.wikimedia.org/wiki/File:Golden_Retriever_with_tongue_out.jpg" },
     { file: "memes/bouncing.jpg", mood: "right",
       caption: "vocabulary acquired",
       title: "Maltipoo mid-bounce",
-      artist: "Rhododendrites", year: "",
+      artist: "Rhododendrites",
       license: "CC BY-SA 4.0",
       source: "https://commons.wikimedia.org/wiki/File:Maltipoo_dog_bouncing_(11875).jpg" },
     { file: "memes/tongueout.jpg", mood: "right",
       caption: "correct, obviously",
       title: "Dog, tongue slightly out",
-      artist: "Rhododendrites", year: "",
+      artist: "Rhododendrites",
       license: "CC BY-SA 4.0",
       source: "https://commons.wikimedia.org/wiki/File:Dog_sticking_its_tongue_out_a_little_bit_(24044).jpg" },
     { file: "memes/puppy.jpg", mood: "right",
       caption: "first try. no notes.",
       title: "Labradoodle puppy, yawning",
-      artist: "Wolfmann", year: "",
+      artist: "Wolfmann",
       license: "CC BY-SA 4.0",
       source: "https://commons.wikimedia.org/wiki/File:Mixed-breed_dog_Labradoodle_Miniature_poodle_puppy_6_weeks_outdoors_grass_yawn_open_mouth_(hund_blandingsrase_puddel-valp_p%C3%A5_gress_gjesper_med_%C3%A5pen_munn)_Tj%C3%B8me_Norway_2022-06_DSC06973.jpg" },
     { file: "memes/istanbul.jpg", mood: "right",
       caption: "this is effortless for me",
       title: "Cat in Istanbul",
-      artist: "Alexey Komarov", year: "",
+      artist: "Alexey Komarov",
       license: "CC BY-SA 4.0",
       source: "https://commons.wikimedia.org/wiki/File:A_feral_cat_in_Istanbul-2014-01-23-2.jpg" },
-    { file: "memes/scream.jpg", mood: "wrong",
-      caption: "the definition left my head",
-      title: "The Scream",
-      artist: "Edvard Munch", year: "1893",
-      license: "Public domain",
-      source: "https://commons.wikimedia.org/wiki/File:Edvard_Munch_-_The_Scream_-_Google_Art_Project.jpg" },
-    { file: "memes/desespere.jpg", mood: "wrong",
-      caption: "wait, THAT was the root?",
-      title: "Le D\u00e9sesp\u00e9r\u00e9",
-      artist: "Gustave Courbet", year: "c. 1843",
-      license: "Public domain",
-      source: "https://commons.wikimedia.org/wiki/File:Gustave_Courbet_-_Le_D%C3%A9sesp%C3%A9r%C3%A9_(1843).jpg" },
-    { file: "memes/madfear.jpg", mood: "wrong",
-      caption: "it's the vocab section",
-      title: "The Man Made Mad with Fear",
-      artist: "Gustave Courbet", year: "c. 1844",
-      license: "Public domain",
-      source: "https://commons.wikimedia.org/wiki/File:The_Man_Made_Mad_with_Fear_by_Gustave_Courbet.jpg" },
     { file: "memes/outraged.jpg", mood: "wrong",
       caption: "absolutely not",
       title: "Cat, mid-yawn",
-      artist: "Uli Herrmann", year: "",
+      artist: "Uli Herrmann",
       license: "CC BY-SA 2.0",
       source: "https://commons.wikimedia.org/wiki/File:2008-08-20_IMG_1883_Cat_just_yawning.jpg" },
     { file: "memes/badouzi.jpg", mood: "wrong",
       caption: "i was so sure",
       title: "Yawning cat at Badouzi",
-      artist: "shih-chen yang", year: "",
+      artist: "shih-chen yang",
       license: "CC BY-SA 2.0",
       source: "https://commons.wikimedia.org/wiki/File:2017-02-05_Yawning_cat_at_Badouzi.jpg" },
     { file: "memes/deadpan.jpg", mood: "wrong",
       caption: "unimpressed. mostly with myself.",
       title: "Tabby in a box",
-      artist: "Famartin", year: "",
+      artist: "Famartin",
       license: "CC BY-SA 4.0",
       source: "https://commons.wikimedia.org/wiki/File:2020-11-11_21_50_05_A_tabby_cat_yawning_while_lying_in_a_box_in_the_Franklin_Farm_section_of_Oak_Hill,_Fairfax_County,_Virginia.jpg" },
     { file: "memes/sneer.jpg", mood: "wrong",
       caption: "confidently incorrect",
       title: "Cat in the grass",
-      artist: "Thomas Bresson", year: "",
+      artist: "Thomas Bresson",
       license: "CC BY 4.0",
       source: "https://commons.wikimedia.org/wiki/File:2021-04-03_16-39-15_chat.jpg" },
     { file: "memes/ava.jpg", mood: "wrong",
       caption: "pain.",
       title: "Ava, yawning",
-      artist: "WoIfgang de Groot", year: "",
+      artist: "WoIfgang de Groot",
       license: "CC0",
       source: "https://commons.wikimedia.org/wiki/File:Ava_Yawning.jpg" },
     { file: "memes/bart.jpg", mood: "wrong",
       caption: "that is not what it means",
       title: "Bart",
-      artist: "dcJohn from Live in DC, Work in Baltimore", year: "",
+      artist: "dcJohn from Live in DC, Work in Baltimore",
       license: "CC BY 2.0",
       source: "https://commons.wikimedia.org/wiki/File:Bart_-_Flickr_-_dcJohn.jpg" },
     { file: "memes/blini.jpg", mood: "wrong",
       caption: "we do not speak of this",
       title: "Blini",
-      artist: "Pancakeman88", year: "",
+      artist: "Pancakeman88",
       license: "CC BY-SA 4.0",
       source: "https://commons.wikimedia.org/wiki/File:Blini58673737.jpg" },
     { file: "memes/panda.jpg", mood: "right",
       caption: "correct. snack earned.",
       title: "A happy panda",
-      artist: "Ashley98lee", year: "",
+      artist: "Ashley98lee",
       license: "CC BY 4.0",
       source: "https://commons.wikimedia.org/wiki/File:A_Happy_Panda.jpg" },
     { file: "memes/fubao.jpg", mood: "right",
       caption: "that is the one",
       title: "Fubao",
-      artist: "JY Kiki", year: "",
+      artist: "JY Kiki",
       license: "CC BY 4.0",
       source: "https://commons.wikimedia.org/wiki/File:Fubao_Panda.jpg" },
     { file: "memes/redpanda.jpg", mood: "right",
       caption: "saw the root immediately",
       title: "Red panda",
-      artist: "no rights reserved", year: "",
+      artist: "no rights reserved",
       license: "CC0",
       source: "https://commons.wikimedia.org/wiki/File:Chinese_Red_Panda_523440542.jpg" },
     { file: "memes/curiousred.jpg", mood: "right",
       caption: "and it was easy",
       title: "Red panda, Langtang National Park",
-      artist: "Sunuwargr", year: "",
+      artist: "Sunuwargr",
       license: "CC BY-SA 4.0",
       source: "https://commons.wikimedia.org/wiki/File:Curious_Red_Panda_in_Langtang_National_Park.jpg" },
     { file: "memes/quokka.jpg", mood: "right",
       caption: "certified word haver",
       title: "Curious quokka",
-      artist: "Matthew.crompton", year: "",
+      artist: "Matthew.crompton",
       license: "CC BY-SA 4.0",
       source: "https://commons.wikimedia.org/wiki/File:Curious_Quokka.jpg" },
     { file: "memes/acrobat.jpg", mood: "wrong",
       caption: "everything is fine",
       title: "Giant panda, up a tree",
-      artist: "Marian78ro", year: "",
+      artist: "Marian78ro",
       license: "CC BY-SA 4.0",
       source: "https://commons.wikimedia.org/wiki/File:Acrobatics_giant_Panda.jpg" },
     { file: "memes/capybara.jpg", mood: "wrong",
       caption: "unbothered. still wrong.",
       title: "Capybara by the river",
-      artist: "Giles Laurent", year: "",
+      artist: "Giles Laurent",
       license: "CC BY-SA 4.0",
       source: "https://commons.wikimedia.org/wiki/File:046_Capybara_by_the_river_in_Encontro_das_%C3%81guas_State_Park_Photo_by_Giles_Laurent.jpg" },
     { file: "memes/ipe.jpg", mood: "wrong",
       caption: "walking it off",
       title: "Capybara and pink ip\u00ea trees",
-      artist: "Giles Laurent", year: "",
+      artist: "Giles Laurent",
       license: "CC BY-SA 4.0",
       source: "https://commons.wikimedia.org/wiki/File:028_Capybara_and_Pink_Ip%C3%AA_trees_in_Encontro_das_%C3%81guas_State_Park_Photo_by_Giles_Laurent.jpg" },
   ];
@@ -415,7 +496,7 @@
 
   /* A meme for this outcome, or null when the library has nothing that fits.
    * "any" images are eligible either way, so one uploaded meme still shows. */
-  /* User images and the shipped paintings draw from one pool, so adding your
+  /* User images and the built-in photos draw from one pool, so adding your
    * own dilutes the built-ins rather than replacing them — unless you say
    * otherwise, which is what `useBuiltins` is for. */
   function pickImage(correct, useBuiltins) {
@@ -424,6 +505,8 @@
       id: "builtin:" + b.file,
       mood: b.mood,
       caption: b.caption,
+      plain: !!b.plain,
+      top: !!b.top,
       url: b.file,
       builtin: true
     }));
@@ -433,10 +516,17 @@
     return fits[Math.floor(Math.random() * fits.length)];
   }
 
+  function licenseUrl(name) {
+    const m = name.match(/^CC (BY(?:-SA)?) (\d\.\d)/);
+    if (m) return "https://creativecommons.org/licenses/" + m[1].toLowerCase() + "/" + m[2] + "/";
+    return name === "CC0" ? "https://creativecommons.org/publicdomain/zero/1.0/"
+      : "https://creativecommons.org/publicdomain/mark/1.0/";
+  }
+
   function credits() {
     return BUILTIN.map(b => ({
-      title: b.title, artist: b.artist, year: b.year,
-      license: b.license, source: b.source
+      title: b.title, artist: b.artist,
+      file: b.file, license: b.license, licenseUrl: licenseUrl(b.license), source: b.source
     }));
   }
 

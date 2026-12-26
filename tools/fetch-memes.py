@@ -1,17 +1,7 @@
 #!/usr/bin/env python3
 """Re-fetch the reaction images in memes/ from Wikimedia Commons.
 
-Provenance, so nobody has to take the licensing on trust. Two kinds of image
-are here:
-
-  - photographs of paintings old enough that copyright has expired. A faithful
-    reproduction of a flat public-domain work carries no new copyright of its
-    own, which is why Commons tags these PD-Art.
-  - freely licensed modern photographs, mostly of animals, which is where
-    reaction images actually live. An all-paintings set reads as a museum
-    gift shop rather than as memes.
-
-Only licences that permit redistribution are accepted: public domain, CC0,
+Provenance, so nobody has to take the licensing on trust. Only licences that permit redistribution are accepted: public domain, CC0,
 CC BY, CC BY-SA. NonCommercial and NoDerivatives are refused, because this
 ships in a public repository anyone may fork. Author and licence are printed
 for every image so they can be checked against the credits in js/memes.js —
@@ -38,19 +28,36 @@ import time
 FREE = re.compile(r"^(public domain|cc0|cc by)", re.I)
 NONFREE = re.compile(r"-nc|-nd|noncommercial|noderiv", re.I)
 
-UA = "WordSplit-build/1.0 (https://github.com/LiamDaPanda/WordSplit; asset sourcing)"
+UA = "reaction-image-fetcher/1.0"
 API = "https://commons.wikimedia.org/w/api.php"
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir, "memes")
 
 # slug -> Commons file title. The slug is what js/memes.js references.
 FILES = {
-    # paintings, public domain
-    "ducreux":   "File:Joseph Ducreux - Self-portrait of the artist as a mocker.jpg",
-    "babbe":     "File:Malle Babbe (Frans Hals)-WUS03734.jpg",
-    "zeuxis":    "File:Rembrandt Self-portrait as the Laughing Zeuxis while Painting an Old Woman.jpg",
-    "scream":    "File:Edvard Munch - The Scream - Google Art Project.jpg",
-    "desespere": "File:Gustave Courbet - Le Désespéré (1843).jpg",
-    "madfear":   "File:The Man Made Mad with Fear by Gustave Courbet.jpg",
+    # memes and animals that have been memes
+    "selfie": "File:Macaca cropped 2.jpg",
+    "shiba": "File:0O9A7873 拷贝.jpg",
+    "shibayell": "File:2020-09-22 barking Shiba Inus.jpg",
+    "otter": "File:Celebrate Sea Otter Awareness Week! (15259513562).jpg",
+    "otterhold": "File:A sea otter floats peacefully on its back. (8eb19671-1dd8-b71b-0b26-b95026b7f95d).jpg",
+    "fennec": "File:2009-03-07Vulpes zerda016.jpg",
+    "moodeng": "File:Moo deng หมูเด้ง (2024-09-10) - img 01.jpg",
+    "notbroken": "File:Aalolcat notbroken.jpg",
+    "sloth": "File:Bicho-preguiça (Folivora).jpg",
+    "raccoons": "File:3a7494fb935f47e1d80e804671e8605a.jpg",
+    "prairiedog": "File:Black Tailed Prairie Dog Greycliff Montana 2007.jpg",
+    "grumpy": "File:Grumpy Cat by Gage Skidmore.jpg",
+    "seriouscat": "File:CatLolCatExample.jpg",
+    "nowwhat": "File:Now what kitty.jpg",
+    "manul": "File:Otocolobus manul by Henry Söderlund.jpg",
+    "shoebill": "File:Balaeniceps rex -East Africa-8.jpg",
+    "meerkat": "File:-i---i- (6087261544).jpg",
+    "closed": "File:2008-01-13 a Shiba Inu in Tainan.jpg",
+    "raccoonyell": "File:-3340- Yawning raccoon (26247775177).jpg",
+    "moodengfloor": "File:Moo deng หมูเด้ง (2024-09-14) - img.jpg",
+    "owl": "File:-i---i- (3042813244).jpg",
+    "hedgehog": "File:A Yawn of My Hedgehog (2).jpg",
+    "rainraccoon": "File:A Raccoon in the rain.jpg",
     # photographs, freely licensed
     "retriever": "File:Golden Retriever with tongue out.jpg",
     "bouncing":  "File:Maltipoo dog bouncing (11875).jpg",
@@ -84,10 +91,11 @@ WIDTH = 460
 def api(**params):
     params.setdefault("format", "json")
     params.setdefault("action", "query")
-    args = ["curl", "-sS", "-A", UA, "-G", API]
+    args = ["curl", "-sS", "--retry", "14", "--retry-delay", "20", "--fail", "-A", UA, "-G", API]
     for key, value in params.items():
         args += ["--data-urlencode", "%s=%s" % (key, value)]
-    done = subprocess.run(args, capture_output=True, text=True, timeout=90)
+    # curl waits out Retry-After by itself when Commons says it is busy
+    done = subprocess.run(args, capture_output=True, text=True, timeout=600)
     if done.returncode:
         raise SystemExit("commons request failed: " + done.stderr.strip())
     return json.loads(done.stdout)
@@ -98,8 +106,8 @@ def imageinfo(titles):
     out = {}
     # the API takes a bounded number of titles per call
     batch = list(titles)
-    for start in range(0, len(batch), 20):
-        chunk = batch[start:start + 20]
+    for start in range(0, len(batch), 50):
+        chunk = batch[start:start + 50]
         pages = api(titles="|".join(chunk), prop="imageinfo",
                     iiprop="url|extmetadata", iiurlwidth=WIDTH)["query"]["pages"]
         for page in pages.values():

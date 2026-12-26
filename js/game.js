@@ -73,8 +73,8 @@
     const scores = ctx.Store.getGameStats();
 
     view.innerHTML =
-      '<p class="muted" style="margin-top:0">Same words as Study, played against ' +
-      "a clock. Everything you answer still counts toward your progress.</p>" +
+      '<p class="muted" style="margin-top:0">The same words, as a game. ' +
+      "Everything you answer still counts toward your progress.</p>" +
       GAMES.map(g => {
         const s = scores[g.id] || { best: 0, played: 0 };
         return (
@@ -111,7 +111,7 @@
     const word = pickWord(pool);
     const rec = ctx.ALL_WORDS.get(word);
     if (!rec) return null;
-    const wrong = ctx.sample(pool.filter(w => w !== word), choiceCount - 1);
+    const wrong = ctx.distractors(word, choiceCount - 1);
     const options = ctx.shuffle([word].concat(wrong));
     return {
       kind: Math.random() < 0.5 ? "meaning" : "word",
@@ -389,7 +389,10 @@
           else if (b === btn) b.classList.add("wrong");
         });
 
-        ctx.Store.record(state.q.word, correct);
+        ctx.Store.record(state.q.word, correct, {
+          options: view.querySelectorAll(".choice").length,
+          mixup: correct ? null : btn.dataset.answer
+        });
         let dead = false;
         if (correct) scoreCorrect();
         else dead = scoreWrong(state.q.word);
@@ -535,7 +538,7 @@
         state.answered = true;
         const correct = state.placed.join("") === state.q.answer.join("");
 
-        ctx.Store.record(state.q.word, correct);
+        ctx.Store.record(state.q.word, correct, { recall: true });
         if (correct) scoreCorrect();
         else scoreWrong(state.q.word);
         const meme = memeFor(correct);

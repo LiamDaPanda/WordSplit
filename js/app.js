@@ -5,6 +5,10 @@
   const Learner = window.WordLearner || null;
   const Memes = window.WordMemes || null;
   const Analogy = window.WordAnalogy || null;
+  const Lexicon = window.WordLexicon;
+  const Smart = window.WordSmart;
+  const SSAT = window.WordSSAT;
+  const Test = window.WordTest;
   const MORPHEMES = window.WS_MORPHEMES;
   const ORIGIN_NAMES = window.WS_ORIGIN_NAMES;
 
@@ -44,14 +48,38 @@
     });
   });
 
-  Splitter.registerWords([...ALL_WORDS.keys()]);
+  Splitter.registerWords([...ALL_WORDS.keys()].concat(String(window.WS_COMMON || "").split(" ")));
+  Splitter.registerMeanings(w => {
+    const rec = ALL_WORDS.get(w);
+    if (!rec) return "";
+    const x = Lexicon.get(w);
+    return [rec.def].concat(x.syn, x.near).join(" ");
+  });
+  Splitter.registerFamily(w => (ALL_WORDS.has(w) ? Lexicon.get(w).family : null));
+
+  /* Reading a word is quick; reading seven thousand is not. Kept until the
+   * splitter learns something, at which point every reading may differ. */
+  let splits = new Map();
+  function splitOf(word) {
+    let r = splits.get(word);
+    if (!r) splits.set(word, (r = Splitter.split(word)));
+    return r;
+  }
+  function forgetSplits() {
+    splits = new Map();
+    morphemeIndex = null;
+    analogyReady = false;
+  }
+  const shared = { words: STUDY_LIST.words, rec: w => ALL_WORDS.get(w), split: splitOf };
+  Smart.setup(shared);
+  SSAT.setup(shared);
 
   const view = document.getElementById("view");
   const viewTitle = document.getElementById("viewTitle");
   const streakChip = document.getElementById("streakChip");
   const tabbar = document.getElementById("tabbar");
 
-  let state = { view: "split", session: null, browseFilter: "all", rootFilter: "prefix" };
+  let state = { view: "today", sub: "split", session: null, browseFilter: "all", rootFilter: "prefix" };
 
   /* ---------- helpers ---------- */
 
@@ -204,9 +232,9 @@
    * outline, laid over the bottom. The caption the meme was saved with wins;
    * otherwise the generated line rides along. */
   function memeCardHTML(img, fallbackLine, correct) {
-    const caption = img.caption || fallbackLine || "";
+    const caption = img.plain ? "" : img.caption || fallbackLine || "";
     return (
-      '<figure class="memeCard ' + (correct ? "ok" : "no") + '">' +
+      '<figure class="memeCard ' + (correct ? "ok" : "no") + (img.plain ? " plain" : img.top ? " top" : "") + '">' +
       '<img src="' + esc(img.url) + '" alt="" loading="lazy">' +
       (caption
         ? '<figcaption class="memeCap">' + esc(caption) + "</figcaption>"
@@ -248,15 +276,43 @@
     );
   }
 
+  /* The word itself, each letter in the colour of the part it belongs to.
+   * Some histories do not line up with the spelling (aver is ad + ver); those
+   * are left plain rather than coloured wrongly. */
+  function tinted(word, result) {
+    if (result.parts.length < 2) return esc(word);
+    let at = 0;
+    let html = "";
+    let lost = false;
+    result.parts.forEach(part => {
+      const from = word.indexOf(part.text, at);
+      if (from === -1) { lost = true; return; }
+      html += esc(word.slice(at, from)) + '<span class="t-' + part.kind + '">' + esc(part.text) + "</span>";
+      at = from + part.text.length;
+    });
+    return lost ? esc(word) : html + esc(word.slice(at));
+  }
+
+  /* Links, except in the middle of a session, where following one would throw
+   * the question away. */
+  function chipRow(label, words) {
+    if (!words.length) return "";
+    const busy = state.session && state.session.index < state.session.items.length;
+    return '<div class="kinRow"><span class="defLabel">' + label + '</span><span class="kin">' +
+      words.map(w => ALL_WORDS.has(w) && !busy
+        ? '<button class="kinWord" data-open="' + esc(w) + '">' + esc(w) + "</button>"
+        : '<span class="kinWord plain">' + esc(w) + "</span>").join("") + "</span></div>";
+  }
+
   function splitHTML(word, opts) {
     const options = opts || {};
-    const result = Splitter.split(word);
+    const result = splitOf(word);
     const found = lookupWord(word);
-    const rec = found ? found.rec : null;
+    const rec = found ? found.rec : options.rec || null;
     let html = "";
 
     if (options.showWord !== false) {
-      html += '<div class="wordHead"><span class="word">' + esc(word) + "</span>";
+      html += '<div class="wordHead"><span class="word">' + tinted(word, result) + "</span>";
       if (rec && rec.pos) {
         html += '<span class="pos">' + esc(POS_NAMES[rec.pos] || rec.pos) + "</span>";
       }
@@ -265,7 +321,7 @@
       if (options.showDefinition !== false) {
         /* A definition always appears. If the word is an inflected form, the
          * base word's meaning stands in, labelled so it is not a surprise. */
-        if (rec && found.note) {
+        if (rec && found && found.note) {
           html +=
             '<p class="defRow"><span class="defLabel">Meaning:</span>' +
             '<span class="defText">' + esc(found.note) + " <b>" + esc(found.base) +
@@ -322,23 +378,27 @@
       html +=
         '<p class="small muted" style="margin-top:12px">' +
         (result.confidence === "whole"
-          ? "This one is a single unit — it has no prefix or suffix to peel off."
-          : "No classical prefix or root found for this word. Learn it as a whole.") +
+          ? "This one is a single unit: there is no prefix or suffix to peel off."
+          : "This word does not come apart into parts worth knowing. Learn it whole.") +
         "</p>";
+    }
+
+    if (options.showKin !== false && options.showWord !== false) {
+      const x = Lexicon.get(word);
+      if (x.sure) html += chipRow("Synonyms:", x.syn.concat(x.near).slice(0, 5)) + chipRow("Opposites:", x.opp.slice(0, 3));
     }
 
     if (options.showExamples !== false) {
       const shared = relatedWords(word, result);
       if (shared.length) {
         html +=
-          '<p class="defRow examples"><span class="defLabel">Same roots:</span>' +
-          '<span class="defText">' + shared.map(w => esc(w)).join(", ") + "</span></p>";
+          chipRow("Same root:", shared);
       }
     }
 
     /* Teaching the splitter is only offered where a reading is actually in
      * question — not mid-quiz, and not for words it refused to split. */
-    if (options.allowTeach && Learner && result.parts.length > 1 && !result.overridden) {
+    if (options.allowTeach && Learner && !result.overridden) {
       html +=
         '<div class="teach" data-teach-word="' + esc(word) + '">' +
         '<span class="small muted">Is this breakdown right?</span>' +
@@ -382,7 +442,7 @@
     if (morphemeIndex) return morphemeIndex;
     morphemeIndex = new Map();
     ALL_WORDS.forEach((rec, word) => {
-      Splitter.split(word).parts.forEach(part => {
+      splitOf(word).parts.forEach(part => {
         if (!part.entry) return;
         let bucket = morphemeIndex.get(part.entry.id);
         if (!bucket) {
@@ -412,96 +472,13 @@
     return out;
   }
 
-  /* ---------- study mode: analogies ---------- */
-
-  let questions = null;
-
-  /* Distractors that are not obviously wrong: same ending where possible, so
-   * the question turns on the relation rather than on the shape of the word. */
-  function analogyDistractors(answer, n) {
-    const pool = activeWords();
-    const tail = answer.slice(-3);
-    const alike = pool.filter(w => w !== answer && w.endsWith(tail));
-    const out = sample(alike, n);
-    if (out.length < n) {
-      sample(pool, n * 3).forEach(w => {
-        if (out.length < n && w !== answer && out.indexOf(w) === -1) out.push(w);
-      });
-    }
-    return out.slice(0, n);
-  }
-
-  function analogyQuestionHTML(q) {
-    if (!q) return '<div class="card"><p class="muted">No question.</p></div>';
-    return (
-      '<div class="card"><div class="prompt">Complete the analogy</div>' +
-      '<div class="analogyLine">' +
-      "<b>" + esc(q.a) + '</b> <span class="relIs">is to</span> <b>' + esc(q.b) + "</b>" +
-      '<span class="relAs">as</span>' +
-      "<b>" + esc(q.c) + '</b> <span class="relIs">is to</span> <b class="blank">?</b>' +
-      "</div></div>" +
-      '<div class="choices">' +
-      q.options.map(w =>
-        '<button class="choice" data-word="' + esc(w) + '">' + esc(w) + "</button>"
-      ).join("") +
-      "</div>"
-    );
-  }
-
-  function bindAnalogyQuestion(q) {
-    const s = state.session;
-    const reveal = (correct, picked, timedOut) => {
-        if (s.answered) return;
-        s.answered = true;
-
-        view.querySelectorAll(".choice").forEach(b => {
-          b.disabled = true;
-          if (b.dataset.word === q.answer) b.classList.add("correct");
-          else if (b === picked) b.classList.add("wrong");
-        });
-
-        const panel = document.createElement("div");
-        panel.className = "card";
-        panel.style.marginTop = "14px";
-        panel.innerHTML =
-          feedbackHTML(correct, correct ? "Correct"
-            : (timedOut ? "Out of time — it was " : "It was ") + q.answer) +
-          '<p class="defRow"><span class="defLabel">Relation:</span>' +
-          '<span class="defText">' + esc(q.relation ? q.relation.label : "") +
-          "</span></p>" +
-          '<p class="defRow"><span class="defLabel">Both pairs:</span>' +
-          '<span class="defText"><b>' + esc(q.a) + "</b> → <b>" + esc(q.b) +
-          "</b> and <b>" + esc(q.c) + "</b> → <b>" + esc(q.answer) + "</b></span></p>" +
-          splitHTML(q.answer, { showExamples: false, allowTeach: false });
-        view.insertBefore(panel, document.getElementById("quitBtn"));
-
-        const next = document.createElement("button");
-        next.className = "btn primary wide";
-        next.style.marginTop = "12px";
-        next.textContent = "Next";
-        view.insertBefore(next, document.getElementById("quitBtn"));
-        next.addEventListener("click", () => advance(correct, q.answer));
-        next.focus();
-    };
-
-    view.querySelectorAll(".choice").forEach(btn => {
-      btn.addEventListener("click", () => {
-        reveal(btn.dataset.word === q.answer, btn, false);
-      });
-    });
-
-    s.onTimeout = () => reveal(false, null, true);
-  }
-
   /* ---------- view: analogies ---------- */
 
-  /* The SSAT asks "A is to B as C is to what?". Put two words in and the app
-   * names the relation between them, then finds other pairs that stand in the
-   * same relation — which is the point, because the relation is nearly always
-   * structural, and once you see it once you have it for every word built the
-   * same way. */
-  function renderAnalogy(preload) {
-    viewTitle.textContent = "Analogies";
+  /* Put two words in and the app names the relation between them, then lists
+   * other pairs that stand in the same one. Meaning comes first (puppy : dog),
+   * because that is what the SSAT asks about; how the words are built comes
+   * second (benevolent : malevolent). */
+  function renderAnalogy(preload, view) {
     const a = (preload && preload[0]) || "";
     const b = (preload && preload[1]) || "";
 
@@ -534,8 +511,8 @@
         "pairs that relate the same way.</p>" +
         '<div class="sectionTitle" style="margin-top:14px">Try one</div>' +
         '<div class="chips">' +
-        [["benevolent", "malevolent"], ["audible", "inaudible"],
-         ["import", "export"], ["negligent", "diligent"]].map(([x, y]) =>
+        [["puppy", "dog"], ["timid", "bold"], ["surgeon", "scalpel"], ["candid", "frank"],
+         ["benevolent", "malevolent"]].map(([x, y]) =>
           '<button class="chip" data-pair="' + esc(x) + "|" + esc(y) + '">' +
           esc(x) + " : " + esc(y) + "</button>").join("") +
         "</div></div>";
@@ -557,7 +534,26 @@
     const b = String(rawB || "").toLowerCase().trim();
     if (!a || !b) return;
 
-    const missing = [a, b].filter(w => !Analogy || !Splitter.split(w).parts.some(p => p.entry));
+    const sense = SSAT.relate(a, b);
+    if (sense) {
+      box.innerHTML =
+        '<div class="card"><div class="relHead">' + esc(a) + ' <span class="relIs">is to</span> ' + esc(b) + "</div>" +
+        '<p class="relSay">' + esc(sense.text) + "</p></div>" +
+        '<div class="sectionTitle">Pairs that relate the same way</div><div class="list">' +
+        sense.more.map(p => '<button class="listItem" data-a="' + esc(p[0]) + '" data-b="' + esc(p[1]) + '"><span>' +
+          '<span class="lw">' + esc(p[0]) + ' <span class="relIs">is to</span> ' + esc(p[1]) + "</span></span></button>").join("") +
+        "</div>" + buildLinkHTML(a, b);
+      box.querySelectorAll("[data-a]").forEach(btn => btn.addEventListener("click", () => {
+        document.getElementById("pairA").value = btn.dataset.a;
+        document.getElementById("pairB").value = btn.dataset.b;
+        showAnalogy(btn.dataset.a, btn.dataset.b);
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      }));
+      return;
+    }
+
+    readyAnalogy();
+    const missing = [a, b].filter(w => !Analogy || !splitOf(w).parts.some(p => p.entry));
     if (!Analogy) {
       box.innerHTML = '<div class="card"><p class="muted">Analogies are unavailable.</p></div>';
       return;
@@ -566,15 +562,13 @@
     const rel = Analogy.relate(a, b);
     if (!rel) {
       box.innerHTML =
-        '<div class="card"><div class="feedback no">No shared structure</div>' +
-        "<p><b>" + esc(a) + "</b> and <b>" + esc(b) + "</b> do not share a root " +
-        "or an affix frame, so there is no breakdown-level relation to show." +
+        '<div class="card"><div class="feedback no">No link found</div>' +
+        "<p>The app does not know how <b>" + esc(a) + "</b> and <b>" + esc(b) + "</b> are related: " +
+        "not by meaning, and not by a shared root." +
         (missing.length
           ? " " + esc(missing.join(" and ")) + " may also be outside the dictionary."
           : "") +
-        "</p><p class=\"small muted\" style=\"margin-bottom:0\">This app only " +
-        "claims relations it can point at in the spelling. Two words can still " +
-        "be related in meaning without being related in build.</p></div>" +
+        "</p></div>" +
         pairSplitHTML(a, b);
       return;
     }
@@ -603,10 +597,30 @@
     box.querySelectorAll(".listItem").forEach(btn => {
       btn.addEventListener("click", () => {
         const other = btn.dataset.pairB;
-        if (other) renderAnalogy([btn.dataset.word, other]);
-        else showWordDetail(btn.dataset.word);
+        if (other) {
+          document.getElementById("pairA").value = btn.dataset.word;
+          document.getElementById("pairB").value = other;
+          showAnalogy(btn.dataset.word, other);
+          window.scrollTo({ top: 0, behavior: "smooth" });
+        }
+        else visit(() => showWordDetail(btn.dataset.word));
       });
     });
+  }
+
+  let analogyReady = false;
+  function readyAnalogy() {
+    if (analogyReady || !Analogy) return;
+    Analogy.index([...ALL_WORDS.keys()], splitOf, STUDY_LIST.words);
+    analogyReady = true;
+  }
+
+  /* When two words are linked by meaning and also by build, say both. */
+  function buildLinkHTML(a, b) {
+    readyAnalogy();
+    const rel = Analogy && Analogy.relate(a, b);
+    return rel ? '<div class="sectionTitle">How they are built</div><div class="card">' +
+      '<div class="relTag">' + esc(rel.label) + "</div>" + relDetailHTML(rel) + "</div>" : "";
   }
 
   function relDetailHTML(rel) {
@@ -644,10 +658,8 @@
 
   /* ---------- view: split ---------- */
 
-  function renderSplit(preload) {
-    viewTitle.textContent = "WordSplit";
+  function renderSplit(preload, view) {
     const words = activeWords();
-    const daily = words[Math.floor(dayNumber() % words.length)];
 
     view.innerHTML =
       '<form class="searchRow" id="splitForm">' +
@@ -657,8 +669,6 @@
       '<button class="btn primary" id="splitGo" type="submit">Split</button>' +
       "</form>" +
       '<div id="splitResult"></div>' +
-      '<div class="sectionTitle">Word of the day</div>' +
-      '<div class="card" id="dailyCard">' + splitHTML(daily, { allowTeach: true }) + "</div>" +
       '<button class="btn wide" id="randomBtn">' + icon("shuffle", "bIcon") +
         " Split a random word</button>";
 
@@ -682,28 +692,34 @@
       }
 
       const found = lookupWord(value);
-      if (!found && !force) {
-        result.innerHTML =
-          '<div class="card"><div class="wordHead"><span class="word">' +
-          esc(value) + "</span></div>" +
-          '<p class="defRow"><span class="defLabel">Meaning:</span>' +
-          '<span class="defText muted">Not in the dictionary. WordSplit knows ' +
-          ALL_WORDS.size.toLocaleString() + " words — check the spelling, or " +
-          "split it anyway to see which parts it recognizes.</span></p>" +
-          '<button class="btn wide" id="forceSplit" style="margin-top:12px">' +
-          "Split it anyway</button></div>";
-        const force0 = document.getElementById("forceSplit");
-        if (force0) force0.addEventListener("click", () => run(true));
+      if (found || force) {
+        result.innerHTML = '<div class="card">' + splitHTML(value, { allowTeach: true }) + "</div>" +
+          (found ? "" : '<p class="small muted center">Split from its parts alone. ' +
+            "This word is not in the dictionary, so treat it as a guess.</p>");
         return;
       }
-
-      result.innerHTML =
-        '<div class="card">' + splitHTML(value, { allowTeach: true }) + "</div>";
-      if (!found) {
-        result.innerHTML +=
-          '<p class="small muted center">Split from the word parts alone — ' +
-          "this word is not in the dictionary, so treat the reading as a guess.</p>";
-      }
+      /* not on the lists: try the bigger dictionary, then offer near misses */
+      Lexicon.define(value).then(rec => {
+        if (input.value.trim().toLowerCase() !== value) return;
+        if (rec) {
+          result.innerHTML = '<div class="card">' + splitHTML(value, { rec, allowTeach: true }) + "</div>";
+          return;
+        }
+        const near = Lexicon.suggest(value, ALL_WORDS.keys());
+        result.innerHTML =
+          '<div class="card"><div class="wordHead"><span class="word">' + esc(value) + "</span></div>" +
+          (near.length
+            ? '<p style="margin-bottom:8px">Not a word I know. Did you mean:</p><div class="chips">' +
+              near.map(w => '<button class="chip" data-try="' + esc(w) + '">' + esc(w) + "</button>").join("") + "</div>"
+            : '<p class="muted">Not in the dictionary. Check the spelling, or split it anyway ' +
+              "to see which parts it has.</p>") +
+          '<button class="btn wide" id="forceSplit" style="margin-top:12px">Split it anyway</button></div>';
+        document.getElementById("forceSplit").addEventListener("click", () => run(true));
+        result.querySelectorAll("[data-try]").forEach(b => b.addEventListener("click", () => {
+          input.value = b.dataset.try;
+          run(false);
+        }));
+      });
     };
 
     document.getElementById("splitForm").addEventListener("submit", e => {
@@ -725,21 +741,126 @@
     });
   }
 
-  function dayNumber() {
-    return Math.floor(Date.now() / 86400000);
+  /* one per local day, drawn from words worth knowing but not obscure */
+  function wordOfTheDay() {
+    const pool = STUDY_LIST.words.filter(w => {
+      const t = Lexicon.get(w).tier;
+      return (t === 1 || t === 2) && splitOf(w).parts.length > 1;
+    });
+    const day = Math.round(new Date(new Date().setHours(12, 0, 0, 0)).getTime() / 86400000);
+    return pool[(day * 7919) % pool.length];
   }
 
-  /* ---------- view: study ---------- */
+  /* ---------- view: today ---------- */
+
+  function renderToday() {
+    viewTitle.textContent = "WordSplit";
+    const stats = Store.getStats();
+    const goal = Store.getSettings().dailyGoal;
+    const waiting = Smart.due();
+    const n = Store.getSettings().sessionLength;
+    const fresh = !stats.studied;
+    const old = Math.min(waiting.length, n - Math.ceil(n * 0.25));
+    const done = Math.min(100, Math.round(100 * stats.today / goal));
+    const vocab = Smart.vocabulary();
+    const look = Smart.insights();
+    const word = wordOfTheDay();
+    const rec = ALL_WORDS.get(word);
+    const last = Store.getTests().slice(-1)[0];
+
+    const plan = fresh ? "A first set of " + n + " words. The app works out your level from how you do."
+      : old ? old + " word" + (old === 1 ? "" : "s") + " starting to fade, " + (n - old) + " new"
+        : "Nothing is fading. " + n + " new words at your level";
+
+    view.innerHTML =
+      '<section class="hero"><div class="goal" style="--done:' + done + '"><b>' + stats.today + '</b><span>of ' + goal + "</span></div>" +
+      '<div class="heroText"><h2>' + (stats.today >= goal ? "Done for today" : fresh ? "Start here" : "Today\u2019s words") + "</h2>" +
+      "<p>" + plan + "</p></div>" +
+      '<button class="btn primary wide" id="startToday">' + (stats.today >= goal ? "Do another set" : stats.today ? "Keep going" : "Start") + "</button></section>" +
+
+      (Test.running() ? '<button class="modeCard" id="resumeTest"><span class="mIcon">' + icon("clock") +
+        '</span><span><span class="mName">Your practice test is still running</span><span class="mDesc">Tap to go back to it.</span></span></button>' : "") +
+
+      weekHTML(stats) +
+
+      (vocab.answers >= 12
+        ? '<div class="card fact"><b>' + vocab.words.toLocaleString() + "</b><span>words you probably know, of " +
+          STUDY_LIST.words.length.toLocaleString() + ". An estimate from " + vocab.answers + " first tries, with lucky guesses taken out.</span></div>"
+        : "") +
+
+      (look.weak.length || look.mixups.length || look.hard.length
+        ? '<div class="sectionTitle">What keeps catching you</div><div class="card">' +
+          look.weak.slice(0, 2).map(r => '<button class="trouble" data-part="' + r.entry.kind + ":" + esc(r.entry.key) + '">' +
+            '<span class="t-' + r.entry.kind + '"><b>' + esc(r.entry.key) + "</b></span><span>" + esc(r.entry.meaning.split(",")[0]) +
+            '</span><span class="muted small">missed ' + r.wrong + " of " + (r.right + r.wrong) + "</span></button>").join("") +
+          look.mixups.slice(0, 2).map(m => '<div class="trouble"><span><b>' + esc(m.word) + "</b> or <b>" + esc(m.picked) +
+            '</b></span><span class="muted small">mixed up ' + m.n + " times</span></div>").join("") +
+          (look.hard.length >= 3 ? '<button class="btn wide" id="fixHard" style="margin-top:12px">Work on your ' + look.hard.length + " hardest words</button>" : "") +
+          "</div>" : "") +
+
+      '<div class="sectionTitle">Word of the day</div>' +
+      '<button class="card daily" data-open="' + esc(word) + '"><span class="word">' + tinted(word, splitOf(word)) + "</span>" +
+      '<span class="muted">' + esc(rec.def) + "</span></button>" +
+
+      '<button class="modeCard" id="toTest" style="margin-top:14px"><span class="mIcon">' + icon("clock") + '</span><span><span class="mName">' +
+      (last ? "Last practice test: " + Test.nice(last.raw) + " of " + last.of : "Take a practice test") + '</span><span class="mDesc">' +
+      (last ? "See if you can beat it." : "Find out where you stand before you study.") + "</span></span></button>";
+
+    document.getElementById("startToday").addEventListener("click", () => startSession("today"));
+    document.getElementById("toTest").addEventListener("click", () => { go("study", null, true); Test.running() ? Test.render(view) : Test.open(view); });
+    const resume = document.getElementById("resumeTest");
+    if (resume) resume.addEventListener("click", () => go("study"));
+    const fix = document.getElementById("fixHard");
+    if (fix) fix.addEventListener("click", () => startSession("today", look.hard));
+    view.querySelectorAll("[data-part]").forEach(b => b.addEventListener("click", () => {
+      const [kind, form] = b.dataset.part.split(":");
+      visit(() => showMorphemeDetail(kind, form));
+    }));
+  }
+
+  /* The last seven days, and how full each one was. */
+  function weekHTML(stats) {
+    if (!stats.studied) return "";
+    const goal = Store.getSettings().dailyGoal;
+    const days = [];
+    for (let i = 6; i >= 0; i--) {
+      const d = new Date();
+      d.setHours(12, 0, 0, 0);
+      d.setDate(d.getDate() - i);
+      const n = stats.log[Store.dayKey(d.getTime())] || 0;
+      days.push('<div class="day' + (i ? "" : " now") + '" title="' + n + ' answers"><i style="height:' +
+        (n ? Math.max(12, Math.min(100, 100 * n / goal)) : 0) + '%"></i><span>' +
+        d.toLocaleDateString(undefined, { weekday: "narrow" }) + "</span></div>");
+    }
+    return '<div class="week" aria-label="Answers over the last seven days">' + days.join("") + "</div>";
+  }
+
+  /* ---------- view: explore ---------- */
+
+  const SUBS = [["split", "Split"], ["pairs", "Pairs"], ["words", "Words"], ["roots", "Roots"]];
+
+  /* Four ways to look something up, sharing one tab. */
+  function renderExplore() {
+    const outer = document.getElementById("view");
+    viewTitle.textContent = "Explore";
+    outer.innerHTML = '<div class="seg" role="tablist">' + SUBS.map(([id, label]) =>
+      '<button role="tab" data-sub="' + id + '" aria-selected="' + (state.sub === id) + '">' + label + "</button>").join("") +
+      '</div><div id="subview"></div>';
+    outer.querySelectorAll("[data-sub]").forEach(b => b.addEventListener("click", () => go("explore", b.dataset.sub)));
+    ({ split: renderSplit, pairs: renderAnalogy, words: renderBrowse, roots: renderRoots })[state.sub](null, document.getElementById("subview"));
+  }
+
+  /* ---------- view: practice ---------- */
 
   const MODES = [
-    { id: "flashcards", icon: "cards", name: "Flashcards", desc: "See the word, recall the meaning, grade yourself." },
-    { id: "meaning", icon: "study", name: "Pick the meaning", desc: "Multiple choice from the word to its definition." },
-    { id: "word", icon: "letters", name: "Pick the word", desc: "Multiple choice from the definition back to the word." },
-    { id: "parts", icon: "puzzle", name: "Parts quiz", desc: "Identify what a prefix, root, or suffix means." },
-    { id: "spell", icon: "keyboard", name: "Spell it", desc: "Read the definition and type the word." },
-    { id: "build", icon: "blocks", name: "Build it", desc: "Read the definition, then assemble the word from its parts." },
-    { id: "analogies", icon: "pairs", name: "Analogies", desc: "A is to B as C is to what — the SSAT's own format." },
-    { id: "review", icon: "repeat", name: "Due review", desc: "Only the words your schedule says are due." }
+    { id: "synonyms", group: "SSAT questions", icon: "study", name: "Synonyms", desc: "Five choices, closest meaning. Half the verbal section." },
+    { id: "analogies", group: "SSAT questions", icon: "pairs", name: "Analogies", desc: "Puppy is to dog as… The other half." },
+    { id: "meaning", group: "Learn the words", icon: "letters", name: "Pick the meaning", desc: "See the word, choose its definition." },
+    { id: "word", group: "Learn the words", icon: "search", name: "Pick the word", desc: "See the definition, choose the word." },
+    { id: "flashcards", group: "Learn the words", icon: "cards", name: "Flashcards", desc: "Recall it, flip it, grade yourself." },
+    { id: "spell", group: "Learn the words", icon: "keyboard", name: "Spell it", desc: "Read the definition, type the word." },
+    { id: "parts", group: "Learn the parts", icon: "puzzle", name: "Parts quiz", desc: "What does this prefix, root or suffix mean?" },
+    { id: "build", group: "Learn the parts", icon: "blocks", name: "Build it", desc: "Put a word together from its parts." }
   ];
 
   /* One <use> of the sprite in index.html; colour comes from the theme. */
@@ -749,62 +870,27 @@
   }
 
   function renderStudy() {
-    viewTitle.textContent = "Study";
+    viewTitle.textContent = "Practice";
     if (state.session) return renderSession();
+    if (Test.running()) return Test.render(view);
 
-    const words = activeWords();
-    const sum = Store.summary(words);
-    const stats = Store.getStats();
-    const settings = Store.getSettings();
-
+    let group = "";
     view.innerHTML =
-      masteryCard(words, sum) +
-      '<div class="statGrid">' +
-      stat(sum.due, "due now") +
-      stat(stats.streak || 0, "day streak") +
-      "</div>" +
-      '<div class="sectionTitle">Study modes</div>' +
-      MODES.map(m =>
-        '<button class="modeCard" data-mode="' + m.id + '">' +
-        '<span class="mIcon">' + icon(m.icon) + "</span><span><span class=\"mName\">" +
-        esc(m.name) + '</span><span class="mDesc">' + esc(m.desc) + "</span></span></button>"
-      ).join("") +
-      '<p class="small muted center">Sessions are ' + settings.sessionLength +
-      " words — change that in Settings.</p>";
+      '<button class="testCard" id="openTest"><span class="testMark">' + icon("clock", "gIcon") + "</span>" +
+      '<span><span class="mName">Practice test</span><span class="mDesc">Same shape as the real verbal section: 30 synonyms, ' +
+      "30 analogies, 30 minutes.</span></span></button>" +
+      MODES.map(m => {
+        const head = m.group === group ? "" : '<div class="sectionTitle">' + esc(m.group) + "</div>";
+        group = m.group;
+        return head + '<button class="modeCard" data-mode="' + m.id + '">' +
+          '<span class="mIcon">' + icon(m.icon) + '</span><span><span class="mName">' +
+          esc(m.name) + '</span><span class="mDesc">' + esc(m.desc) + "</span></span></button>";
+      }).join("");
 
+    document.getElementById("openTest").addEventListener("click", () => Test.open(view));
     view.querySelectorAll(".modeCard").forEach(btn => {
       btn.addEventListener("click", () => startSession(btn.dataset.mode));
     });
-  }
-
-  /* A donut of how the list breaks down by mastery, with the counts beside
-   * it. The ring is a conic gradient driven by three custom properties, so
-   * there is no chart library and nothing to load. */
-  function masteryCard(words, sum) {
-    const total = words.length || 1;
-    const pctOf = n => (100 * n) / total;
-    const known = Math.round(pctOf(sum.mastered));
-    const rows = [
-      ["mastered", sum.mastered, "var(--good)"],
-      ["learning", sum.learning, "var(--warn)"],
-      ["shaky", sum.shaky, "var(--bad)"],
-      ["not seen", sum.new, "var(--surface-3)"]
-    ];
-
-    return (
-      '<div class="card"><div class="ringRow">' +
-      '<div class="ring" style="--mastered:' + pctOf(sum.mastered) +
-      ";--learning:" + pctOf(sum.learning) +
-      ";--shaky:" + pctOf(sum.shaky) + '">' +
-      '<span class="ringLabel"><b>' + known + "%</b><span>mastered</span></span></div>" +
-      '<div class="legend">' +
-      rows.map(([name, n, color]) =>
-        '<div><span class="dot" style="background:' + color + '"></span>' +
-        "<b>" + n.toLocaleString() + "</b> " +
-        '<span class="muted">' + esc(name) + "</span></div>"
-      ).join("") +
-      "</div></div></div>"
-    );
   }
 
   function stat(value, label) {
@@ -814,67 +900,37 @@
 
   let sessionCounter = 0;
 
-  function startSession(mode) {
-    const settings = Store.getSettings();
-    const words = activeWords();
-    let pool;
+  /* The daily session asks each word the hardest question it is ready for:
+   * recognise it first, produce it once it has settled. */
+  function kindFor(word) {
+    const e = Store.entry(word);
+    const pick = list => list[Math.floor(Math.random() * list.length)];
+    const synonym = SSAT.synonymPool().includes(word);
+    if (!e.seen || e.s < 2) return "meaning";
+    if (e.s < 8) return pick(synonym ? ["word", "synonyms"] : ["word", "meaning"]);
+    return pick(["spell", "word"].concat(synonym ? ["synonyms"] : [], buildableWord(word) ? ["build"] : []));
+  }
 
-    if (mode === "review") {
-      pool = words.filter(w => {
-        const e = Store.entry(w);
-        return e.seen > 0 && e.due <= Date.now();
-      });
-      if (!pool.length) {
-        toast("Nothing is due yet — try another mode");
-        return;
-      }
-    } else if (mode === "parts") {
-      /* only words the splitter can actually break apart */
-      pool = words.filter(w => Splitter.split(w).parts.some(p => p.entry));
-    } else if (mode === "build") {
-      /* only words whose parts genuinely spell them, so every puzzle has a
-       * findable answer rather than an approximate one */
-      pool = words.filter(w => buildableWord(w));
-      if (!pool.length) {
-        toast("No words can be built from their parts yet");
-        return;
-      }
-    } else if (mode === "analogies") {
-      /* Questions are generated, not drawn from the list, so the queue holds
-       * the answer word of each — which keeps scoring, the Leitner schedule
-       * and the progress dots working exactly as they do everywhere else. */
-      questions = [];
-      const seen = new Set();
-      for (let i = 0; i < settings.sessionLength * 4 && questions.length < settings.sessionLength; i++) {
-        const q = Analogy && Analogy.question(analogyDistractors);
-        if (!q) continue;
-        const sig = q.a + ">" + q.b + ">" + q.c;
-        if (seen.has(sig)) continue;
-        seen.add(sig);
-        questions.push(q);
-      }
-      if (!questions.length) {
-        toast("Not enough related pairs to build a round");
-        return;
-      }
-      pool = questions.map(q => q.answer);
+  const FILTERS = {
+    parts: w => splitOf(w).parts.some(p => p.entry),
+    build: w => buildableWord(w)
+  };
+
+  /* mode: a mode id, or "today". only: a fixed list of words to work through */
+  function startSession(mode, only) {
+    const n = Store.getSettings().sessionLength;
+    let items;
+    if (mode === "analogies") {
+      items = SSAT.analogies(n).map(q => ({ kind: "analogies", q, word: null }));
+    } else if (mode === "synonyms") {
+      const can = new Set(SSAT.synonymPool());
+      items = SSAT.synonyms(n, Smart.plan(n * 2, w => can.has(w))).map(q => ({ kind: "synonyms", q, word: q.word }));
     } else {
-      pool = words.slice();
+      const words = only || Smart.plan(n, FILTERS[mode]);
+      items = words.map(word => ({ word, kind: mode === "today" ? kindFor(word) : mode }));
     }
-
-    if (settings.hardestFirst) {
-      pool.sort((a, b) => {
-        const ea = Store.entry(a);
-        const eb = Store.entry(b);
-        return (ea.box - eb.box) || (eb.wrong - ea.wrong);
-      });
-      pool = pool.slice(0, settings.sessionLength);
-    } else {
-      pool = shuffle(pool).slice(0, settings.sessionLength);
-    }
-
-    if (!pool.length) {
-      toast("No words available for that mode");
+    if (!items.length) {
+      toast("No words fit that mode yet");
       return;
     }
 
@@ -883,21 +939,24 @@
        * this one when someone quits and restarts quickly */
       id: (sessionCounter += 1),
       mode,
-      queue: pool,
+      items,
+      first: items.length,
       index: 0,
       right: 0,
       wrong: 0,
+      missed: [],
       answered: false,
-      flipped: false,
-      questions: mode === "analogies" ? questions : null
+      flipped: false
     };
-    renderSession();
+    if (state.view !== "study") go("study", null, true);
+    else renderSession();
   }
 
   function endSession() {
     stopQuestionTimer();
+    const from = state.session && state.session.mode;
     state.session = null;
-    renderStudy();
+    go(from === "today" ? "today" : "study");
   }
 
   /* ---------- the clock ----------
@@ -907,7 +966,7 @@
    * it in half a minute. Modes with one definite answer are timed; flashcards
    * are not, because a self-graded card has no moment at which it is wrong.
    */
-  const TIMED_MODES = ["meaning", "word", "parts", "spell", "analogies", "build"];
+  const TIMED_MODES = ["meaning", "word", "parts", "spell", "synonyms", "analogies", "build"];
   let questionTicker = null;
 
   function stopQuestionTimer() {
@@ -964,57 +1023,103 @@
 
   function renderSession() {
     const s = state.session;
-    if (s.index >= s.queue.length) return renderSessionDone();
+    if (s.index >= s.items.length) return renderSessionDone();
 
-    const word = s.queue[s.index];
-    const pct = Math.round((s.index / s.queue.length) * 100);
-    const secs = questionLimit(s.mode);
+    const item = s.items[s.index];
+    const kind = item.kind;
+    const word = item.word;
+    if (kind === "synonyms" && !item.q) {
+      item.q = SSAT.synonym(word);
+      if (!item.q) { item.kind = "meaning"; return renderSession(); }
+    }
+    const pct = Math.round((s.index / s.items.length) * 100);
+    const secs = questionLimit(kind);
     s.onTimeout = null;
+    s.shownAt = s.flipped ? s.shownAt : Date.now();
+    s.limit = secs;
     const header =
+      '<div class="sessionTop"><button class="iconBtn" id="quitBtn" aria-label="End session">' + icon("x") + "</button>" +
       '<div class="progressbar"><i style="width:' + pct + '%"></i></div>' +
-      '<div class="spread small muted" style="margin-bottom:10px">' +
-      "<span>" + (s.index + 1) + " of " + s.queue.length + "</span>" +
-      (secs ? timerHTML(secs) : "") +
-      '<span class="tally"><span class="ok">' + icon("check", "tIcon") + s.right +
-      '</span><span class="bad">' + icon("x", "tIcon") + s.wrong +
-      "</span></span></div>";
+      (secs ? timerHTML(secs) : "") + "</div>" +
+      (item.again ? '<p class="small againTag">' + icon("repeat", "tIcon") + "You missed this one earlier</p>" : "");
 
-    let body = "";
-    if (s.mode === "flashcards" || s.mode === "review") body = flashcardHTML(word);
-    else if (s.mode === "meaning") body = choiceHTML(word, "meaning");
-    else if (s.mode === "word") body = choiceHTML(word, "word");
-    else if (s.mode === "parts") body = partsHTML(word);
-    else if (s.mode === "analogies") body = analogyQuestionHTML(s.questions[s.index]);
-    else if (s.mode === "spell") body = spellHTML(word);
-    else if (s.mode === "build") body = buildHTML(word);
-
-    view.innerHTML =
-      header + body +
-      '<button class="btn wide" id="quitBtn" style="margin-top:14px">End session</button>';
-
+    const DRAW = {
+      flashcards: flashcardHTML, meaning: w => choiceHTML(w, "meaning"), word: w => choiceHTML(w, "word"),
+      parts: partsHTML, spell: spellHTML, build: buildHTML,
+      synonyms: () => testQuestionHTML(item.q), analogies: () => testQuestionHTML(item.q)
+    };
+    const BIND = {
+      flashcards: bindFlashcard, meaning: bindChoice, word: bindChoice, parts: bindParts, spell: bindSpell,
+      build: bindBuild, synonyms: () => bindTestQuestion(item.q), analogies: () => bindTestQuestion(item.q)
+    };
+    view.innerHTML = header + DRAW[kind](word) + '<div id="after"></div>';
+    window.scrollTo(0, 0);
     document.getElementById("quitBtn").addEventListener("click", endSession);
-
-    if (s.mode === "flashcards" || s.mode === "review") bindFlashcard(word);
-    else if (s.mode === "meaning" || s.mode === "word") bindChoice(word);
-    else if (s.mode === "parts") bindParts(word);
-    else if (s.mode === "analogies") bindAnalogyQuestion(s.questions[s.index]);
-    else if (s.mode === "spell") bindSpell(word);
-    else if (s.mode === "build") bindBuild(word);
+    BIND[kind](word);
 
     startQuestionTimer(s, secs);
-    speak(word);
+    if (word && kind !== "word" && kind !== "spell" && kind !== "build") speak(word);
   }
 
-  function advance(correct, word) {
+  /* how: what the answer proves (see Store.record) */
+  function advance(correct, word, how) {
     stopQuestionTimer();
     const s = state.session;
-    Store.record(word, correct);
-    if (correct) s.right += 1;
-    else s.wrong += 1;
+    const item = s.items[s.index];
+    if (word) Store.record(word, correct, how);
+    else Store.touch(correct);
+    if (!item.again) {
+      if (correct) s.right += 1;
+      else s.wrong += 1;
+    }
+    if (!correct && word) {
+      if (!s.missed.includes(word)) s.missed.push(word);
+      /* Bring a miss back a few questions later, once, while there is still
+       * something to forget. Seeing the answer is not the same as knowing it. */
+      if (!item.again) {
+        const at = Math.min(s.items.length, s.index + 4 + Math.floor(Math.random() * 3));
+        s.items.splice(at, 0, { word, kind: item.kind === "flashcards" ? "flashcards" : "meaning", again: true });
+      }
+    }
     s.index += 1;
     s.answered = false;
     s.flipped = false;
+    s.build = null;
     renderSession();
+  }
+
+  function nextButton(correct, word, how) {
+    const s = state.session;
+    const spent = (Date.now() - s.shownAt) / 1000;
+    const proof = Object.assign({ slow: !!s.limit && spent > s.limit * 0.7 }, how);
+    const host = document.getElementById("after");
+    const next = document.createElement("button");
+    next.className = "btn primary wide nextBtn";
+    next.textContent = s.index + 1 >= s.items.length && correct ? "Finish" : "Next";
+    host.appendChild(next);
+    next.addEventListener("click", () => advance(correct, word, proof));
+    next.focus({ preventScroll: true });
+    host.scrollIntoView({ behavior: "smooth", block: "start" });
+
+    /* Auto-advance is off by default: a right answer still has an
+     * explanation worth reading, and being yanked to the next card mid-
+     * sentence is worse than tapping Next. */
+    const delay = Store.getSettings().autoAdvanceMs || 0;
+    if (delay && correct) {
+      const at = s.index;
+      setTimeout(() => {
+        const now = state.session;
+        if (now && now.id === s.id && now.index === at && now.answered) advance(true, word, proof);
+      }, delay);
+    }
+  }
+
+  function explain(html) {
+    stopQuestionTimer();
+    const panel = document.createElement("div");
+    panel.className = "card after";
+    panel.innerHTML = html;
+    document.getElementById("after").appendChild(panel);
   }
 
   function renderSessionDone() {
@@ -1023,17 +1128,64 @@
     const total = s.right + s.wrong;
     const pct = total ? Math.round((s.right / total) * 100) : 0;
     view.innerHTML =
-      '<div class="card center"><div class="scoreMark ' +
-      (pct >= 80 ? "good" : pct >= 50 ? "ok" : "low") + '">' +
-      icon(pct >= 80 ? "trophy" : pct >= 50 ? "check" : "repeat", "hugeIcon") + "</div>" +
-      "<h2 style=\"margin:6px 0\">" + pct + "% correct</h2>" +
-      '<p class="muted">' + s.right + " right · " + s.wrong + " to review</p>" +
+      '<div class="card center"><div class="doneNum">' + s.right + '<span>/' + total + "</span></div>" +
+      '<p class="muted" style="margin:0">right the first time</p>' +
       memeHTML(Memes ? Memes.summary(pct) : null, pct >= 50) + "</div>" +
-      '<button class="btn primary wide" id="againBtn">Study again</button>' +
-      '<button class="btn wide" id="doneBtn" style="margin-top:10px">Back to modes</button>';
+      (s.missed.length
+        ? '<div class="sectionTitle">Worth another look</div><div class="list">' + s.missed.map(wordRow).join("") + "</div>"
+        : "") +
+      '<button class="btn primary wide" id="againBtn" style="margin-top:14px">' +
+      (s.mode === "today" ? "Keep going" : "Go again") + "</button>" +
+      '<button class="btn wide" id="doneBtn" style="margin-top:10px">Done</button>';
     document.getElementById("againBtn").addEventListener("click", () => startSession(s.mode));
     document.getElementById("doneBtn").addEventListener("click", endSession);
     updateStreakChip();
+  }
+
+  function wordRow(w) {
+    const rec = ALL_WORDS.get(w);
+    return '<button class="listItem" data-open="' + esc(w) + '"><span><span class="lw">' + tinted(w, splitOf(w)) +
+      '</span><span class="ld">' + esc(rec ? rec.def : "") + '</span></span><span class="dot ' + Store.level(w) + '"></span></button>';
+  }
+
+  /* --- SSAT questions: synonyms and analogies --- */
+
+  function testQuestionHTML(q) {
+    return '<div class="ask">' + (q.type === "synonym"
+      ? '<div class="prompt">Closest in meaning to</div><div class="bigWord">' + esc(q.word.toUpperCase()) + "</div>"
+      : '<div class="prompt">Finish the analogy</div><div class="analogyLine">' + esc(q.prompt[0].toUpperCase() + q.prompt.slice(1)) + "…</div>") +
+      '</div><div class="choices">' + q.options.map((o, i) =>
+        '<button class="choice lettered" data-i="' + i + '"><i>' + "ABCDE"[i] + "</i><span>" + esc(o.text) + "</span></button>").join("") + "</div>";
+  }
+
+  function explainQuestion(q) {
+    if (q.type === "analogy") {
+      return '<p class="defRow"><span class="defLabel">Say it:</span><span class="defText">' + esc(q.explain) + "</span></p>";
+    }
+    const other = ALL_WORDS.get(q.answer);
+    return splitHTML(q.word, { showExamples: false }) + '<p class="defRow"><span class="defLabel">' + esc(q.answer) +
+      ':</span><span class="defText">' + esc(other ? other.def : "") + "</span></p>";
+  }
+
+  function bindTestQuestion(q) {
+    const s = state.session;
+    const reveal = (picked, timedOut) => {
+      if (s.answered) return;
+      s.answered = true;
+      const correct = picked !== null && q.options[picked].right;
+      view.querySelectorAll(".choice").forEach((b, i) => {
+        b.disabled = true;
+        if (q.options[i].right) b.classList.add("correct");
+        else if (i === picked) b.classList.add("wrong");
+      });
+      const mix = !correct && picked !== null ? q.options[picked].word : null;
+      explain(feedbackHTML(correct, correct ? "Correct" : timedOut ? "Out of time" : "Not quite") + explainQuestion(q) +
+        (mix && ALL_WORDS.get(mix) ? '<p class="defRow small"><span class="defLabel">' + esc(mix) + ':</span><span class="defText muted">' +
+          esc(ALL_WORDS.get(mix).def) + "</span></p>" : ""));
+      nextButton(correct, q.word || null, { options: 5, mixup: mix });
+    };
+    view.querySelectorAll(".choice").forEach((btn, i) => btn.addEventListener("click", () => reveal(i, false)));
+    s.onTimeout = () => reveal(null, true);
   }
 
   /* --- flashcards --- */
@@ -1069,7 +1221,7 @@
   }
 
   function hintHTML(word) {
-    const result = Splitter.split(word);
+    const result = splitOf(word);
     const parts = result.parts.filter(p => p.entry);
     if (!parts.length) return "";
     return (
@@ -1084,11 +1236,12 @@
     const card = document.getElementById("flipCard");
     card.addEventListener("click", () => {
       if (s.flipped) return;
+      s.hinted = !!card.querySelector(".literal");
       s.flipped = true;
       renderSession();
     });
     if (s.flipped) {
-      document.getElementById("gotBtn").addEventListener("click", () => advance(true, word));
+      document.getElementById("gotBtn").addEventListener("click", () => advance(true, word, { recall: true, hinted: s.hinted }));
       document.getElementById("missBtn").addEventListener("click", () => advance(false, word));
     }
   }
@@ -1097,14 +1250,13 @@
 
   function choiceHTML(word, direction) {
     const rec = ALL_WORDS.get(word);
-    const pool = activeWords();
-    const distractors = sample(pool, 3, word);
+    const distractors = Smart.distractors(word, 3);
     const options = shuffle([word].concat(distractors));
     state.session.options = options;
 
     if (direction === "meaning") {
       return (
-        '<div class="card"><div class="prompt">Which definition fits?</div>' +
+        '<div class="ask"><div class="prompt">What does it mean?</div>' +
         '<div class="bigWord">' + esc(word) + "</div></div>" +
         '<div class="choices">' +
         options.map(w => {
@@ -1116,7 +1268,7 @@
       );
     }
     return (
-      '<div class="card"><div class="prompt">Which word means this?</div>' +
+      '<div class="ask"><div class="prompt">Which word means this?</div>' +
       '<div class="bigDef">' + esc(rec ? rec.def : "") + "</div></div>" +
       '<div class="choices">' +
       options.map(w =>
@@ -1141,7 +1293,7 @@
           else if (b === btn) b.classList.add("wrong");
         });
 
-        showAfterAnswer(word, correct);
+        showAfterAnswer(word, correct, false, picked);
       });
     });
 
@@ -1156,41 +1308,19 @@
     };
   }
 
-  function showAfterAnswer(word, correct, timedOut) {
-    const panel = document.createElement("div");
-    panel.className = "card";
-    panel.style.marginTop = "14px";
-    panel.innerHTML =
-      feedbackHTML(correct, correct ? "Correct" : timedOut ? "Out of time" : "Not quite") +
-      splitHTML(word, { showExamples: false });
-    view.insertBefore(panel, document.getElementById("quitBtn"));
-
-    const next = document.createElement("button");
-    next.className = "btn primary wide";
-    next.style.marginTop = "12px";
-    next.textContent = "Next";
-    view.insertBefore(next, document.getElementById("quitBtn"));
-    next.addEventListener("click", () => advance(correct, word));
-    next.focus();
-
-    /* Auto-advance is off by default: a right answer still has an
-     * explanation worth reading, and being yanked to the next card mid-
-     * sentence is worse than tapping Next. */
-    const delay = Store.getSettings().autoAdvanceMs || 0;
-    if (delay && correct) {
-      const sessionId = state.session.id;
-      const at = state.session.index;
-      setTimeout(() => {
-        const s = state.session;
-        if (s && s.id === sessionId && s.index === at && s.answered) advance(true, word);
-      }, delay);
-    }
+  function showAfterAnswer(word, correct, timedOut, picked) {
+    const other = !correct && picked ? ALL_WORDS.get(picked) : null;
+    explain(feedbackHTML(correct, correct ? "Correct" : timedOut ? "Out of time" : "Not quite") +
+      splitHTML(word, { showExamples: false }) +
+      (other ? '<p class="defRow small"><span class="defLabel">' + esc(picked) + ':</span><span class="defText muted">' +
+        esc(other.def) + "</span></p>" : ""));
+    nextButton(correct, word, { options: 4, mixup: picked });
   }
 
   /* --- parts quiz --- */
 
   function partsHTML(word) {
-    const result = Splitter.split(word);
+    const result = splitOf(word);
     const candidates = result.parts.filter(p => p.entry);
     const target = candidates[Math.floor(Math.random() * candidates.length)];
     state.session.target = target;
@@ -1200,7 +1330,7 @@
     const options = shuffle([target.meaning].concat(wrong));
 
     return (
-      '<div class="card"><div class="prompt">In <b>' + esc(word) +
+      '<div class="ask"><div class="prompt">In <b>' + esc(word) +
       "</b>, what does this part mean?</div>" +
       '<div class="pieces" style="margin-top:10px">' +
       result.parts.map(p => {
@@ -1236,27 +1366,17 @@
         else if (b === picked) b.classList.add("wrong");
       });
 
-      const panel = document.createElement("div");
-      panel.className = "card";
-      panel.style.marginTop = "14px";
       const entry = target.entry;
-      panel.innerHTML =
-        feedbackHTML(correct, correct ? "Correct" : timedOut ? "Out of time" : "Not quite") +
+      explain(feedbackHTML(correct, correct ? "Correct" : timedOut ? "Out of time" : "Not quite") +
         "<p><b>" + esc(entry.key) + "-</b> (" +
         esc(ORIGIN_NAMES[entry.origin] || entry.origin) + ") means <b>" +
         esc(entry.meaning) + "</b>.</p>" +
         (entry.examples.length
           ? '<p class="examples"><b>Also in:</b> ' +
             entry.examples.map(e => esc(e)).join(", ") + "</p>"
-          : "");
-      view.insertBefore(panel, document.getElementById("quitBtn"));
+          : ""));
 
-      const next = document.createElement("button");
-      next.className = "btn primary wide";
-      next.style.marginTop = "12px";
-      next.textContent = "Next";
-      view.insertBefore(next, document.getElementById("quitBtn"));
-      next.addEventListener("click", () => advance(correct, word));
+      nextButton(correct, word, { options: 0 });
     };
 
     view.querySelectorAll(".choice").forEach(btn => {
@@ -1271,7 +1391,7 @@
   /* --- build it ---
    *
    * The same tile mechanic as the Build It game, but as a study mode: one word
-   * at a time, scored through the Leitner schedule like every other mode
+   * at a time, scheduled like every other mode
    * rather than against a clock and a score. Reading a definition and then
    * assembling the word from its prefix, root and suffix is the one exercise
    * that makes you use the breakdown rather than just recognise it.
@@ -1280,7 +1400,7 @@
   /* Only offer a word whose parts genuinely spell it. Anything else has no
    * fair answer, which is the whole reason the game guards this too. */
   function buildableWord(word) {
-    const parts = Splitter.split(word).parts;
+    const parts = splitOf(word).parts;
     if (parts.length < 2) return null;
     if (parts.some(p => !p.entry)) return null;
     const answer = parts.map(p => p.text);
@@ -1380,22 +1500,11 @@
       const check = document.getElementById("checkBuild");
       if (check) check.disabled = true;
 
-      const panel = document.createElement("div");
-      panel.className = "card";
-      panel.style.marginTop = "14px";
-      panel.innerHTML =
-        feedbackHTML(correct, correct ? "Correct"
+      explain(feedbackHTML(correct, correct ? "Correct"
           : (timedOut ? "Out of time — it was " : "It was ") + word) +
-        splitHTML(word, { showExamples: false, allowTeach: false });
-      view.insertBefore(panel, document.getElementById("quitBtn"));
+        splitHTML(word, { showExamples: false, allowTeach: false }));
 
-      const next = document.createElement("button");
-      next.className = "btn primary wide";
-      next.style.marginTop = "12px";
-      next.textContent = "Next";
-      view.insertBefore(next, document.getElementById("quitBtn"));
-      next.addEventListener("click", () => advance(correct, word));
-      next.focus();
+      nextButton(correct, word, { recall: true });
     };
 
     function wire() {
@@ -1434,7 +1543,7 @@
     const rec = ALL_WORDS.get(word);
     const settings = Store.getSettings();
     return (
-      '<div class="card"><div class="prompt">Type the word that means:</div>' +
+      '<div class="ask"><div class="prompt">Type the word that means:</div>' +
       '<div class="bigDef">' + esc(rec ? rec.def : "") + "</div>" +
       (settings.showHints ? '<p class="small muted">Starts with <b>' +
         esc(word[0].toUpperCase()) + "</b> · " + word.length + " letters</p>" : "") +
@@ -1457,26 +1566,19 @@
       input.disabled = true;
       check.disabled = true;
 
-      const panel = document.createElement("div");
-      panel.className = "card";
-      panel.style.marginTop = "14px";
-      panel.innerHTML =
-        feedbackHTML(correct, correct ? "Correct"
+      explain(feedbackHTML(correct, correct ? "Correct"
           : (timedOut ? "Out of time — it was " : "The word was ") + word) +
-        splitHTML(word, { showExamples: false });
-      view.insertBefore(panel, document.getElementById("quitBtn"));
+        splitHTML(word, { showExamples: false }));
 
-      const next = document.createElement("button");
-      next.className = "btn primary wide";
-      next.style.marginTop = "12px";
-      next.textContent = "Next";
-      view.insertBefore(next, document.getElementById("quitBtn"));
-      next.addEventListener("click", () => advance(correct, word));
+      nextButton(correct, word, { recall: true, hinted: Store.getSettings().showHints });
     };
 
     check.addEventListener("click", () => submit(false));
     input.addEventListener("keydown", e => {
-      if (e.key === "Enter") submit(false);
+      if (e.key !== "Enter") return;
+      /* or the same key press lands on Next, which has just taken the focus */
+      e.preventDefault();
+      submit(false);
     });
     s.onTimeout = () => submit(true);
     input.focus();
@@ -1487,8 +1589,8 @@
   const Games = window.WordGames || null;
   if (Games) {
     Games.mount({
-      esc, shuffle, sample, toast, stat, splitHTML, showWordDetail, icon,
-      memeHTML, activeWords, ALL_WORDS, Store, Splitter, MORPHEMES
+      esc, shuffle, sample, toast, stat, splitHTML, showWordDetail: w => visit(() => showWordDetail(w)), icon,
+      memeHTML, distractors: Smart.distractors, activeWords, ALL_WORDS, Store, Splitter, MORPHEMES
     });
   }
 
@@ -1504,14 +1606,13 @@
 
   /* ---------- view: browse ---------- */
 
-  function renderBrowse() {
-    viewTitle.textContent = "Words";
+  function renderBrowse(_, view) {
     const words = activeWords();
     const sum = Store.summary(words);
 
     view.innerHTML =
       '<input class="field" id="browseSearch" type="search" autocapitalize="none" ' +
-      'autocorrect="off" spellcheck="false" placeholder="Search ' + words.length + ' words…">' +
+      'autocorrect="off" spellcheck="false" placeholder="Search ' + words.length.toLocaleString() + ' words…" value="' + esc(state.browseQuery || "") + '">' +
       '<div class="chips" style="margin:12px 0">' +
       ["all", "new", "shaky", "learning", "mastered"].map(f =>
         '<button class="chip" data-filter="' + f + '" aria-pressed="' +
@@ -1526,6 +1627,7 @@
 
     const draw = () => {
       const q = search.value.trim().toLowerCase();
+      state.browseQuery = search.value;
       let items = words.filter(w => {
         if (state.browseFilter !== "all" && Store.level(w) !== state.browseFilter) return false;
         if (!q) return true;
@@ -1538,50 +1640,51 @@
         return;
       }
       list.innerHTML =
-        shown.map(w => {
-          const rec = ALL_WORDS.get(w);
-          return '<button class="listItem" data-word="' + esc(w) + '"><span>' +
-            '<span class="lw">' + esc(w) + '</span><span class="ld">' +
-            esc(rec ? rec.def : "") + '</span></span><span class="dot ' +
-            Store.level(w) + '"></span></button>';
-        }).join("") +
+        shown.map(wordRow).join("") +
         (items.length > shown.length
           ? '<p class="small muted center">Showing 120 of ' + items.length + "</p>"
           : "");
 
-      list.querySelectorAll(".listItem").forEach(btn => {
-        btn.addEventListener("click", () => showWordDetail(btn.dataset.word));
-      });
     };
 
     search.addEventListener("input", draw);
     view.querySelectorAll(".chip").forEach(chip => {
       chip.addEventListener("click", () => {
         state.browseFilter = chip.dataset.filter;
-        renderBrowse();
+        renderBrowse(null, view);
       });
     });
     draw();
   }
 
+  function backButton() {
+    return '<button class="backBtn" id="backBtn">' + icon("back", "bIcon") + "Back</button>";
+  }
+  function wireBack(fn) {
+    document.getElementById("backBtn").addEventListener("click", fn || goBack);
+  }
+
+  /* How well the word would be remembered today, and when it will have faded
+   * enough to be worth asking again. */
+  function memoryHTML(word, e) {
+    if (!e.seen) return '<p class="small muted center">You have not studied this one yet.</p>';
+    const now = Math.round(100 * Store.recall(word));
+    const days = Math.max(0, Math.ceil((e.due - Date.now()) / 86400000));
+    return '<div class="card memory"><div class="spread"><span>Memory</span><b>' + now + '%</b></div><div class="progressbar"><i style="width:' + now +
+      '%"></i></div><p class="small muted">' + e.right + " right, " + e.wrong + " wrong. " +
+      (days ? "Next review in " + days + " day" + (days === 1 ? "" : "s") + "." : "Ready to review now.") + "</p></div>";
+  }
+
   function showWordDetail(word) {
-    viewTitle.textContent = word;
+    viewTitle.textContent = "Word";
     const e = Store.entry(word);
-    view.innerHTML =
-      '<button class="btn" id="backBtn" style="margin-bottom:12px">‹ Back</button>' +
+    view.innerHTML = backButton() +
       '<div class="card">' + splitHTML(word, { allowTeach: true }) + "</div>" +
-      '<div class="statGrid">' +
-      stat(e.seen, "times seen") +
-      stat(e.right, "correct") +
-      stat(Store.level(word), "status") +
-      stat(e.due && e.due > Date.now()
-        ? Math.ceil((e.due - Date.now()) / 86400000) + "d"
-        : "now", "next review") +
-      "</div>" +
+      memoryHTML(word, e) +
       '<button class="btn wide" id="speakBtn" style="margin-top:12px">' +
       icon("speaker", "bIcon") + " Say it</button>";
 
-    document.getElementById("backBtn").addEventListener("click", renderBrowse);
+    wireBack();
     document.getElementById("speakBtn").addEventListener("click", () => {
       if (!("speechSynthesis" in window)) return toast("Speech not supported here");
       window.speechSynthesis.cancel();
@@ -1596,8 +1699,14 @@
     if (!piece || !piece.dataset.morpheme) return;
     if (state.session) return; /* mid-quiz taps must not navigate away */
     const [kind, form] = piece.dataset.morpheme.split(":");
-    state.rootFilter = kind;
-    showMorphemeDetail(kind, form);
+    visit(() => showMorphemeDetail(kind, form));
+  });
+
+  /* Any word shown anywhere can be opened. */
+  view.addEventListener("click", e => {
+    const link = e.target.closest("[data-open]");
+    if (!link || (state.session && state.session.index < state.session.items.length)) return;
+    visit(() => showWordDetail(link.dataset.open));
   });
 
   /* Teaching: confirm a reading, or open the alternatives and pick one. */
@@ -1607,7 +1716,7 @@
       const host = btn.closest(".teach");
       const word = host.dataset.teachWord;
       if (btn.dataset.teach === "yes") {
-        const current = Splitter.split(word);
+        const current = splitOf(word);
         Learner.learnFromChoice(word, current.signature);
         host.innerHTML = '<span class="small ok">Thanks — noted.</span>';
         return;
@@ -1626,15 +1735,14 @@
     const word = pick.dataset.pickWord;
     const changed = Learner.learnFromChoice(word, pick.dataset.pick);
     toast(changed ? "Learned — thanks" : "Could not use that reading");
-    morphemeIndex = null; /* weights moved, so cached splits are stale */
-    if (state.view === "split") renderSplit(word);
-    else showWordDetail(word);
+    forgetSplits();
+    if (document.getElementById("splitInput")) renderSplit(word, document.getElementById("subview"));
+    else here();
   });
 
   /* ---------- view: roots ---------- */
 
-  function renderRoots() {
-    viewTitle.textContent = "Roots & Affixes";
+  function renderRoots(_, view) {
     const kind = state.rootFilter;
     const entries = MORPHEMES[kind];
 
@@ -1670,7 +1778,7 @@
       list.querySelectorAll(".listItem").forEach(btn => {
         btn.addEventListener("click", () => {
           const entry = entries.find(x => x.id === btn.dataset.id);
-          showMorphemeDetail(kind, entry.key);
+          visit(() => showMorphemeDetail(kind, entry.key));
         });
       });
     };
@@ -1679,7 +1787,7 @@
     view.querySelectorAll(".chip").forEach(chip => {
       chip.addEventListener("click", () => {
         state.rootFilter = chip.dataset.kind;
-        renderRoots();
+        renderRoots(null, view);
       });
     });
     draw();
@@ -1695,11 +1803,11 @@
       return;
     }
 
-    viewTitle.textContent = entry.key;
+    viewTitle.textContent = "Word part";
     const inCorpus = wordsWithMorpheme(entry.id).slice(0, 24);
 
     view.innerHTML =
-      '<button class="btn" id="backBtn" style="margin-bottom:12px">‹ Back</button>' +
+      backButton() +
       '<div class="card">' +
       '<div class="confidence">' + esc(entry.kind) + " · " +
       esc(ORIGIN_NAMES[entry.origin] || entry.origin) + "</div>" +
@@ -1713,19 +1821,11 @@
         : "") +
       "</div>" +
       (inCorpus.length
-        ? '<div class="sectionTitle">In your word lists (' + inCorpus.length + ')</div>' +
-          '<div class="list">' + inCorpus.map(w => {
-            const rec = ALL_WORDS.get(w);
-            return '<button class="listItem" data-word="' + esc(w) + '"><span>' +
-              '<span class="lw">' + esc(w) + '</span><span class="ld">' +
-              esc(rec ? rec.def : "") + "</span></span></button>";
-          }).join("") + "</div>"
+        ? '<div class="sectionTitle">Words that use it (' + inCorpus.length + ')</div>' +
+          '<div class="list">' + inCorpus.map(wordRow).join("") + "</div>"
         : '<p class="small muted center">No study words use this part yet.</p>');
 
-    document.getElementById("backBtn").addEventListener("click", renderRoots);
-    view.querySelectorAll(".listItem[data-word]").forEach(btn => {
-      btn.addEventListener("click", () => showWordDetail(btn.dataset.word));
-    });
+    wireBack();
   }
 
   /* ---------- view: settings ---------- */
@@ -1736,17 +1836,7 @@
     const stats = Store.getStats();
 
     view.innerHTML =
-      '<div class="sectionTitle">Word list</div><div class="card">' +
-      '<p class="defRow" style="margin-top:0"><span class="defLabel">Studying:</span>' +
-      '<span class="defText"><b>' + esc(STUDY_LIST.name) + "</b> — " +
-      STUDY_LIST.words.length.toLocaleString() + " words</span></p>" +
-      '<p class="small muted" style="margin-bottom:0">This is the only list. A ' +
-      "further " + RECOGNITION.words.length.toLocaleString() + " everyday words " +
-      "are loaded as a recognition dictionary — they give looked-up words a " +
-      "definition and let the splitter tell a real word from a typo — but they " +
-      "are never studied, scored, or counted.</p></div>" +
-
-      '<div class="sectionTitle">Session</div><div class="card">' +
+      '<div class="sectionTitle">Studying</div><div class="card">' +
       '<div class="settingRow"><div><div class="sname">Words per session</div>' +
       '<div class="sdesc">How many questions a study run holds</div></div>' +
       '<select class="field" id="sessionLength" style="width:auto">' +
@@ -1754,7 +1844,10 @@
         '<option value="' + n + '"' + (s.sessionLength === n ? " selected" : "") + ">" + n + "</option>"
       ).join("") +
       "</select></div>" +
-      settingSwitch("hardestFirst", "Hardest words first", "Prioritize the ones you keep missing", s.hardestFirst) +
+      '<div class="settingRow"><div><div class="sname">Daily goal</div>' +
+      '<div class="sdesc">Answers that count as a full day</div></div>' +
+      '<select class="field" id="dailyGoal" style="width:auto">' + [10, 20, 40, 60].map(n =>
+        '<option value="' + n + '"' + (s.dailyGoal === n ? " selected" : "") + ">" + n + "</option>").join("") + "</select></div>" +
       settingSwitch("showHints", "Show part hints", "Reveal prefix and root clues before you answer", s.showHints) +
       '<div class="settingRow"><div><div class="sname">Auto-advance</div>' +
       '<div class="sdesc">Move on by itself after a correct answer</div></div>' +
@@ -1775,7 +1868,7 @@
         ).join("") +
       "</select></div>" +
       settingSwitch("speakWords", "Speak words aloud", "Read each word using the device voice", s.speakWords) +
-      settingSwitch("memes", "Commentary", "A caption reacts to every answer. Turn it off for quiet study.", s.memes !== false) +
+      settingSwitch("memes", "Memes", "Something reacts to every answer. Turn it off for quiet study.", s.memes !== false) +
       "</div>" +
 
       '<div class="sectionTitle">Appearance</div><div class="card">' +
@@ -1792,6 +1885,8 @@
       (Learner ? learningSectionHTML() : "") +
 
       '<div class="sectionTitle">Progress</div><div class="card">' +
+      '<div class="levels">' + (sum => [["mastered", "good"], ["learning", "warn"], ["shaky", "bad"]].map(([k, c]) =>
+        '<div><b style="color:var(--' + c + ')">' + sum[k].toLocaleString() + "</b><span>" + k + "</span></div>").join(""))(Store.summary(STUDY_LIST.words)) + "</div>" +
       '<div class="statGrid">' +
       stat(stats.studied || 0, "answers given") +
       stat(stats.studied ? Math.round((stats.correct / stats.studied) * 100) + "%" : "—", "accuracy") +
@@ -1804,7 +1899,10 @@
       "<b>Add to Home Screen</b>. WordSplit then opens full screen and works " +
       "with no connection — all " + ALL_WORDS.size + " words and " +
       (MORPHEMES.prefix.length + MORPHEMES.root.length + MORPHEMES.suffix.length) +
-      " word parts are stored on the device.</p></div>";
+      " word parts are stored on the device.</p></div>" +
+      '<p class="small muted center">Synonyms, opposites and extra definitions from ' +
+      '<a href="https://wordnet.princeton.edu/">WordNet</a>, \u00a9 Princeton University. ' +
+      '<a href="licenses/WORDNET.txt">Licence</a>.</p>';
 
     document.getElementById("autoAdvanceMs").addEventListener("change", e => {
       Store.setSetting("autoAdvanceMs", parseInt(e.target.value, 10));
@@ -1814,10 +1912,14 @@
       Store.setSetting("questionSeconds", parseInt(e.target.value, 10));
     });
 
-    ["hardestFirst", "showHints", "speakWords", "memes", "builtinMemes"].forEach(key => {
+    ["showHints", "speakWords", "memes", "builtinMemes"].forEach(key => {
       document.getElementById(key).addEventListener("change", e => {
         Store.setSetting(key, e.target.checked);
       });
+    });
+
+    document.getElementById("dailyGoal").addEventListener("change", e => {
+      Store.setSetting("dailyGoal", parseInt(e.target.value, 10));
     });
 
     document.getElementById("sessionLength").addEventListener("change", e => {
@@ -1833,14 +1935,14 @@
       document.getElementById("adaptiveSplit").addEventListener("change", e => {
         Store.setSetting("adaptiveSplit", e.target.checked);
         Learner.setEnabled(e.target.checked);
-        morphemeIndex = null;
+        forgetSplits();
         toast(e.target.checked ? "Adaptive splitting on" : "Using the plain rules");
       });
       document.getElementById("resetLearnBtn").addEventListener("click", () => {
         if (!window.confirm("Forget the corrections made on this device? The " +
           "model the app shipped with is kept.")) return;
         Learner.reset();
-        morphemeIndex = null;
+        forgetSplits();
         renderSettings();
         toast("Corrections forgotten");
       });
@@ -1859,10 +1961,6 @@
 
   /* ---------- your memes ---------- */
 
-  /* The app ships captions, not images. Well-known memes are photographs and
-   * video frames owned by whoever made them, so bundling them into a public
-   * repo would be redistributing someone else's work, and hotlinking would
-   * break the offline promise as well. The frame ships; you fill it. */
   function memeSectionHTML() {
     const mine = Memes.Library.list();
     return (
@@ -1884,8 +1982,8 @@
 
       settingSwitch(
         "builtinMemes",
-        "Include the shipped paintings",
-        Memes.Library.builtinCount + " public-domain reaction images that came with the app",
+        "Include the built-in ones",
+        Memes.Library.builtinCount + " photos that came with the app",
         Store.getSettings().builtinMemes !== false
       ) +
 
@@ -1908,19 +2006,17 @@
           ).join("") + "</div>" +
           '<button class="btn bad wide" id="memeClear" style="margin-top:12px">' +
           "Remove all " + mine.length + " memes</button>"
-        : '<p class="small muted memeEmpty">Nothing added yet — the shipped ' +
-          "paintings are covering it.</p>") +
+        : '<p class="small muted memeEmpty">Nothing added yet.</p>') +
 
-      '<details class="credits"><summary>Where the shipped ones come from</summary>' +
-      '<p class="small muted">Paintings out of copyright and freely licensed ' +
-      "photographs, all from Wikimedia Commons and all checked against their " +
-      "licence. The CC ones ask to be credited, so they are.</p>" +
+      '<details class="credits"><summary>Photo credits</summary>' +
+      '<p class="small muted">All from Wikimedia Commons under open licences. The app ' +
+      "crops them and adds the captions; each captioned version is shared under the " +
+      "same licence as its photo.</p>" +
       '<ul class="creditList">' +
       Memes.Library.credits().map(c =>
         '<li><a href="' + esc(c.source) + '" target="_blank" rel="noopener">' +
         esc(c.title) + "</a> — " + esc(c.artist) +
-        (c.year ? ", " + esc(c.year) : "") +
-        ' <span class="lic">' + esc(c.license) + "</span></li>"
+        ' <a class="lic" href="' + esc(c.licenseUrl) + '" target="_blank" rel="noopener">' + esc(c.license) + "</a></li>"
       ).join("") + "</ul></details>" +
       "</div>"
     );
@@ -1996,7 +2092,7 @@
       esc(r.meaning) + "</span></li>";
 
     return (
-      '<div class="sectionTitle">Adaptive splitting</div><div class="card">' +
+      '<div class="sectionTitle">Word splitting</div><div class="card">' +
       settingSwitch(
         "adaptiveSplit",
         "Learn from corrections",
@@ -2051,26 +2147,58 @@
   }
 
   const VIEWS = {
-    split: renderSplit,
-    analogy: renderAnalogy,
+    today: renderToday,
     study: renderStudy,
     play: renderPlay,
-    browse: renderBrowse,
-    roots: renderRoots,
+    explore: renderExplore,
     settings: renderSettings
   };
 
-  function go(name) {
+  /* Where Back leads. Opening a word from a word from a quiz result has to
+   * unwind the same way, to the same place on the page. */
+  let here = () => VIEWS[state.view]();
+  let trail = [];
+  function visit(fn) {
+    trail.push([here, window.scrollY]);
+    here = fn;
+    fn();
+    window.scrollTo(0, 0);
+  }
+  function goBack() {
+    const [fn, y] = trail.pop() || [() => VIEWS[state.view](), 0];
+    here = fn;
+    fn();
+    window.scrollTo(0, y);
+  }
+
+  /* keep: arriving to start something, so do not tear down the session */
+  function go(name, sub, keep) {
     state.view = name;
-    if (name !== "study") state.session = null;
+    if (sub) state.sub = sub;
+    if (!keep) {
+      stopQuestionTimer();
+      state.session = null;
+    }
     /* a running game clock would otherwise keep ticking into the next view */
     if (name !== "play" && Games) Games.stop();
+    Test.stop();
+    trail = [];
+    here = () => VIEWS[name]();
     tabbar.querySelectorAll(".tab").forEach(tab => {
-      tab.setAttribute("aria-current", tab.dataset.view === name ? "true" : "false");
+      if (tab.dataset.view === name) tab.setAttribute("aria-current", "page");
+      else tab.removeAttribute("aria-current");
     });
     window.scrollTo(0, 0);
-    (VIEWS[name] || renderSplit)();
+    here();
   }
+
+  Test.mount({
+    esc, Store, SSAT, go, backButton, wireBack,
+    setTitle: t => { viewTitle.textContent = t; },
+    questionHTML: testQuestionHTML,
+    explain: explainQuestion,
+    show: fn => { here = fn; fn(); updateStreakChip(); }
+  });
 
   tabbar.addEventListener("click", e => {
     const tab = e.target.closest(".tab");
@@ -2083,10 +2211,7 @@
   /* Loads in the background: answers given before it lands fall back to the
    * drawn reactions rather than waiting on a database. */
   if (Memes) Memes.Library.load();
-  /* One pass to build the analogy indexes, over everything the app can
-   * recognise, with the study list marked as the preferred vocabulary. */
-  if (Analogy) Analogy.index([...ALL_WORDS.keys()], w => Splitter.split(w), STUDY_LIST.words);
-  go("split");
+  go("today");
 
   if ("serviceWorker" in navigator) {
     /* Whether a worker was already driving this page when it loaded. On a
